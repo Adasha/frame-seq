@@ -28,6 +28,8 @@ class HTMLFrameSeqElement extends HTMLElement
     #autoplay = false;
 
     #shadow;
+    #loaded = false;
+    #preloading = null;
 
 
 
@@ -238,6 +240,13 @@ class HTMLFrameSeqElement extends HTMLElement
 
 
 
+    get loaded()
+    {
+        return this.#loaded;
+    }
+
+
+
     get playing()
     {
         return this.#playing;
@@ -343,6 +352,18 @@ class HTMLFrameSeqElement extends HTMLElement
 
     connectedCallback()
     {
+        if(this.preload)
+        {
+            this.#preloadFrames().then(() => this.#start());
+        }
+        else
+        {
+            this.#start();
+        }
+    }
+
+    #start()
+    {
         if(this.autoplay)
         {
             this.play();
@@ -351,6 +372,31 @@ class HTMLFrameSeqElement extends HTMLElement
         {
             this.stop();
         }
+    }
+
+    /**
+     * Decode every frame image so playback does not stall on first showing.
+     * Resolves once all frames have been decoded (or failed to decode).
+     * @returns {Promise<void>}
+     */
+    #preloadFrames()
+    {
+        if(this.#loaded)
+        {
+            return Promise.resolve();
+        }
+        if(!this.#preloading)
+        {
+            const images = Array.from(this.#shadow.children)
+                .filter(el => el instanceof HTMLImageElement);
+
+            this.#preloading = Promise.all(images.map(img => img.decode().catch(() => {})))
+                .then(() => {
+                    this.#loaded = true;
+                    this.dispatchEvent(new Event('loaded'));
+                });
+        }
+        return this.#preloading;
     }
 
     disconnectedCallback()
@@ -362,6 +408,14 @@ class HTMLFrameSeqElement extends HTMLElement
         switch(name)
         {
             case 'autoplay' :
+                break;
+
+            case 'preload' :
+                // Applied on connection; see connectedCallback().
+                break;
+
+            case 'firstframe' :
+            case 'src' :
                 break;
 
             case 'reverse' :
@@ -492,7 +546,6 @@ class HTMLFrameSeqElement extends HTMLElement
     
 
 }
-customElements.define('frame-seq', HTMLFrameSeqElement);
 
 
 
@@ -516,3 +569,8 @@ class PlaybackEvent extends Event
         super(...args);
     }
 }
+
+
+
+// Defined last: connectedCallback can run synchronously here and needs PlaybackEvent.
+customElements.define('frame-seq', HTMLFrameSeqElement);
