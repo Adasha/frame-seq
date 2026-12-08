@@ -1,10 +1,11 @@
 # frame-seq
-Custom HTML element to animate nested images.
+A declarative, framework-agnostic element for nested image sequences.
 
 Early alpha. Preloading not implemented yet so it will stutter through first playthrough.
 
 Not a lot of demo stuff yet, but there is my [basic test suite](http://lab.adasha.com/frame-seq).
 
+This component provides a drop-in HTML element that doesn't require building. For a pure JS alternative, see [fast-image-sequence](https://github.com/mediamonks/fast-image-sequence)
 
 ## Features
 
