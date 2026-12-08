@@ -1,56 +1,77 @@
 {
- "name": "frame-seq",
- "version": "0.2.2a",
- "author": {
-  "name": "Adam Shailer",
-  "email": "adasha76@outlook.com",
-  "url": "http://adasha.com"
- },
- "license": "MPL-2.0",
- "description": "Flipbook style playback of image sequences. Custom HTML element.",
- "keywords": [
-  "animate",
-  "animation",
-  "motion",
-  "movement",
-  "stopmotion",
-  "stop-motion",
-  "flipbook",
-  "flip-book",
-  "frame",
-  "frame-by-frame",
-  "card",
-  "slide",
-  "picture",
-  "image",
-  "sequence",
-  "sequencer",
-  "projector",
-  "HTML",
-  "element",
-  "custom-element",
-  "component"
- ],
- "devDependencies": {
-  "@babel/cli": "^7.17.6",
-  "@babel/core": "^7.17.9",
-  "@babel/preset-env": "^7.16.11",
-  "jsdoc": "^4.0.2"
- },
- "directories": {
-  "test": "tests"
- },
- "homepage": "http://lab.adasha.com/frame-seq",
- "repository": {
-  "type": "git",
-  "url": "https://github.com/Adasha/frame-seq"
- },
- "bugs": {
-  "url": "https://github.com/Adasha/frame-seq/issues",
-  "email": "adasha76@outlook.com"
- },
- "scripts": {
-  "build": "babel src -d dist",
-  "test": "echo \"Error: no test specified\" && exit 1"
- }
+  "name": "frame-seq",
+  "version": "0.2.2-alpha",
+  "author": {
+    "name": "Adam Shailer",
+    "email": "adasha76@outlook.com",
+    "url": "http://adasha.com"
+  },
+  "license": "MPL-2.0",
+  "description": "Flipbook style playback of image sequences. Custom HTML element.",
+  "type": "module",
+  "main": "./dist/HTMLFrameSeqElement.js",
+  "exports": {
+    ".": "./dist/HTMLFrameSeqElement.js",
+    "./min": "./dist/HTMLFrameSeqElement.min.js"
+  },
+  "files": [
+    "dist",
+    "src"
+  ],
+  "sideEffects": true,
+  "keywords": [
+    "animate",
+    "animation",
+    "motion",
+    "movement",
+    "stopmotion",
+    "stop-motion",
+    "flipbook",
+    "flip-book",
+    "frame",
+    "frame-by-frame",
+    "card",
+    "slide",
+    "picture",
+    "image",
+    "sequence",
+    "sequencer",
+    "projector",
+    "HTML",
+    "element",
+    "custom-element",
+    "component"
+  ],
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "jsdoc": "^4.0.5",
+    "jsdom": "^31.0.1",
+    "vitest": "^4.1.12"
+  },
+  "homepage": "http://lab.adasha.com/frame-seq",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Adasha/frame-seq"
+  },
+  "bugs": {
+    "url": "https://github.com/Adasha/frame-seq/issues",
+    "email": "adasha76@outlook.com"
+  },
+  "scripts": {
+    "build": "npm run build:dev && npm run build:min",
+    "build:dev": "esbuild src/HTMLFrameSeqElement.js --target=es2022 --outfile=dist/HTMLFrameSeqElement.js",
+    "build:min": "esbuild src/HTMLFrameSeqElement.js --target=es2022 --minify --sourcemap --outfile=dist/HTMLFrameSeqElement.min.js",
+    "dev": "esbuild src/HTMLFrameSeqElement.js --target=es2022 --outfile=dist/HTMLFrameSeqElement.js --servedir=. --serve",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "docs": "jsdoc src -d docs",
+    "prepublishOnly": "npm run lint && npm test && npm run build"
+  },
+  "engines": {
+    "node": ">=20"
+  }
 }
