@@ -28,11 +28,30 @@ describe('<frame-seq>', () => {
         expect(customElements.get('frame-seq')).toBeDefined();
     });
 
-    it('moves its children into the shadow root', () => {
+    it('projects its children as frames through a slot', () => {
         const el = mount();
-        expect(el.children.length).toBe(0);
-        expect(el.shadowRoot.children.length).toBe(5);
+        expect(el.children.length).toBe(5);
+        expect(el.shadowRoot.querySelector('slot')).not.toBeNull();
         expect(el.totalFrames).toBe(5);
+    });
+
+    it('shows only the first frame as soon as it is connected', () => {
+        const el = mount();
+        const visible = Array.from(el.children).filter(child => child.style.display !== 'none');
+        expect(visible.map(child => child.textContent)).toEqual(['1']);
+    });
+
+    it('works when created with createElement and frames are appended later', async () => {
+        const el = document.createElement('frame-seq');
+        document.body.append(el);
+        expect(el.totalFrames).toBe(0);
+        el.append(...['a', 'b', 'c'].map(text => Object.assign(document.createElement('span'), { textContent: text })));
+        await nextFrame();
+        expect(el.totalFrames).toBe(3);
+        el.currentFrame = 2;
+        await nextFrame();
+        const visible = Array.from(el.children).filter(child => child.style.display !== 'none');
+        expect(visible.map(child => child.textContent)).toEqual(['b']);
     });
 
     it('starts stopped on frame 1 without autoplay', () => {
@@ -61,14 +80,15 @@ describe('<frame-seq>', () => {
 
     it('clamps out-of-range and fractional frame numbers', () => {
         const el = mount();
-        const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
         el.currentFrame = 99;
         expect(el.currentFrame).toBe(5);
         el.currentFrame = 0;
         expect(el.currentFrame).toBe(1);
         el.currentFrame = 2.7;
         expect(el.currentFrame).toBe(2);
-        log.mockRestore();
+        expect(warn).toHaveBeenCalled();
+        warn.mockRestore();
     });
 
     it('rejects a non-numeric frame number', () => {
@@ -92,7 +112,7 @@ describe('<frame-seq>', () => {
         const el = mount();
         el.currentFrame = 3;
         await nextFrame();
-        const visible = Array.from(el.shadowRoot.children)
+        const visible = Array.from(el.children)
             .filter(child => child.style.display !== 'none');
         expect(visible.map(child => child.textContent)).toEqual(['3']);
     });
@@ -145,5 +165,38 @@ describe('<frame-seq>', () => {
     it('computes duration from fps', () => {
         const el = mount('fps="5"', 10);
         expect(el.duration).toBe(2);
+    });
+
+    it('falls back to the default fps when unset or invalid', () => {
+        const el = mount('', 15);
+        expect(el.fps).toBe(15);
+        expect(el.duration).toBe(1);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+        el.fps = 'fast';
+        expect(el.fps).toBe(15);
+        expect(warn).toHaveBeenCalled();
+        warn.mockRestore();
+    });
+
+    it('fires one stateChanged when fps changes during playback', () => {
+        vi.useFakeTimers();
+        const el = mount('fps="10"');
+        el.play();
+        const listener = vi.fn();
+        el.addEventListener('stateChanged', listener);
+        el.fps = 20;
+        expect(listener).toHaveBeenCalledTimes(1);
+        expect(el.playing).toBe(true);
+        el.stop();
+    });
+
+    it('stops its timer when removed from the document', () => {
+        vi.useFakeTimers();
+        const el = mount('fps="10" loop', 3);
+        el.play();
+        el.remove();
+        vi.advanceTimersByTime(500);
+        expect(el.currentFrame).toBe(1);
+        expect(vi.getTimerCount()).toBe(0);
     });
 });
