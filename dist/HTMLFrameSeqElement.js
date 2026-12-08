@@ -1,121 +1,108 @@
+class PlaybackEvent extends Event {
+  static PLAYING = "playbackStarted";
+  static PAUSED = "playbackPaused";
+  static STOPPED = "playbackStopped";
+  static STATE_CHANGED = "stateChanged";
+}
+const DEFAULT_FPS = 15;
 class HTMLFrameSeqElement extends HTMLElement {
-  #DEFAULT_FPS = 15;
-  // #frames = [];
+  static observedAttributes = ["autoplay", "firstframe", "fps", "height", "loop", "pingpong", "preload", "reverse", "src", "width"];
+  #slot;
   #currentFrame = 1;
-  #totalFrames;
-  #fps;
-  #frameTimer;
-  #duration;
-  #width = 0;
-  #height = 0;
-  #playing = false;
-  #paused = false;
-  #stopped = false;
-  #reverse = false;
-  #loop = false;
-  #pingpong = false;
-  #autoplay = false;
-  #shadow;
+  /** @type {PlaybackState} */
+  #state = "stopped";
+  #frameTimer = null;
+  #renderRequest = null;
+  #initialised = false;
   #loaded = false;
   #preloading = null;
-  static get observedAttributes() {
-    return ["autoplay", "firstframe", "fps", "height", "loop", "pingpong", "preload", "reverse", "src", "width"];
-  }
-  /**
-   * Create a HTMLFrameSeqElement instance.
-   * @constructor
-   * @fires HTMLFrameSeqElement#stateChanged
-   * @fires HTMLFrameSeqElement#enterFrame
-   */
-  constructor(...args) {
-    super(...args);
-    this.#shadow = this.attachShadow({ mode: "open" });
-    while (this.children.length > 0) {
-      this.#shadow.appendChild(this.removeChild(this.children[0]));
-    }
-    this.#clearFrames();
-    this.redraw = this.redraw.bind(this);
+  constructor() {
+    super();
+    const shadow = this.attachShadow({ mode: "open" });
+    this.#slot = document.createElement("slot");
+    this.#slot.addEventListener("slotchange", () => this.#onFramesChanged());
+    shadow.append(this.#slot);
   }
   // PROPERTIES
+  /**
+   * The current playhead position, starting at 1.
+   * @type {number}
+   */
   get currentFrame() {
     return this.#currentFrame;
   }
-  set currentFrame(num) {
-    if (isNaN(num)) {
-      throw new TypeError("Frame number must be a number.");
+  set currentFrame(value) {
+    let num = Number(value);
+    if (!Number.isFinite(num)) {
+      throw new TypeError("Frame number must be a finite number.");
     }
-    if (Math.floor(num) !== num) {
-      console.log("WARN: frame number must be an integer. Fraction discarded.");
+    if (!Number.isInteger(num)) {
+      console.warn("frame-seq: frame number must be an integer. Fraction discarded.");
       num = Math.floor(num);
     }
     if (num < 1 || num > this.totalFrames) {
-      console.log("WARN: frame number out of range. Closest value used.");
-      num = Math.min(Math.max(1, num), this.totalFrames);
+      console.warn("frame-seq: frame number out of range. Closest value used.");
     }
-    this.#currentFrame = num;
-    window.requestAnimationFrame(this.redraw);
+    this.#seek(num);
   }
+  /**
+   * The number of frames (read-only).
+   * @type {number}
+   */
   get totalFrames() {
-    return this.#shadow.children.length;
+    return this.#frames.length;
   }
+  /**
+   * Playback speed in frames per second. Falls back to the default when the
+   * attribute is missing or not a positive number.
+   * @type {number}
+   */
   get fps() {
-    return this.getAttribute("fps");
+    if (!this.hasAttribute("fps")) {
+      return DEFAULT_FPS;
+    }
+    const fps = Number(this.getAttribute("fps"));
+    return Number.isFinite(fps) && fps > 0 ? fps : DEFAULT_FPS;
   }
   set fps(value) {
     this.setAttribute("fps", value);
   }
+  /**
+   * Running time in seconds at the current fps (read-only).
+   * @type {number}
+   */
   get duration() {
     return this.totalFrames / this.fps;
   }
   get autoplay() {
     return this.hasAttribute("autoplay");
   }
-  set autoplay(bool) {
-    if (!!bool) {
-      this.setAttribute("autoplay", "");
-    } else {
-      this.removeAttribute("autoplay");
-    }
+  set autoplay(value) {
+    this.toggleAttribute("autoplay", Boolean(value));
   }
   get loop() {
     return this.hasAttribute("loop");
   }
-  set loop(bool) {
-    if (!!bool) {
-      this.setAttribute("loop", "");
-    } else {
-      this.removeAttribute("loop");
-    }
+  set loop(value) {
+    this.toggleAttribute("loop", Boolean(value));
   }
   get reverse() {
     return this.hasAttribute("reverse");
   }
-  set reverse(bool) {
-    if (!!bool) {
-      this.setAttribute("reverse", "");
-    } else {
-      this.removeAttribute("reverse");
-    }
+  set reverse(value) {
+    this.toggleAttribute("reverse", Boolean(value));
   }
   get pingpong() {
     return this.hasAttribute("pingpong");
   }
-  set pingpong(bool) {
-    if (!!bool) {
-      this.setAttribute("pingpong", "");
-    } else {
-      this.removeAttribute("pingpong");
-    }
+  set pingpong(value) {
+    this.toggleAttribute("pingpong", Boolean(value));
   }
   get preload() {
     return this.hasAttribute("preload");
   }
-  set preload(bool) {
-    if (!!bool) {
-      this.setAttribute("preload", "");
-    } else {
-      this.removeAttribute("preload");
-    }
+  set preload(value) {
+    this.toggleAttribute("preload", Boolean(value));
   }
   get width() {
     return this.getAttribute("width");
@@ -129,60 +116,57 @@ class HTMLFrameSeqElement extends HTMLElement {
   set height(value) {
     this.setAttribute("height", value);
   }
+  /** Whether preloading has finished (read-only). */
   get loaded() {
     return this.#loaded;
   }
+  /** @type {PlaybackState} */
+  get state() {
+    return this.#state;
+  }
   get playing() {
-    return this.#playing;
+    return this.#state === "playing";
   }
   get paused() {
-    return this.#paused;
+    return this.#state === "paused";
   }
   get stopped() {
-    return this.#stopped;
+    return this.#state === "stopped";
   }
-  //METHODS
+  // METHODS
   /**
-   * Begin playback from the first frame, or the last frame if 'reverse' is true.
+   * Begin playback from the first frame, or the last frame if 'reverse' is set.
    */
   play() {
-    this.currentFrame = this.reverse ? this.totalFrames : 1;
+    this.#seek(this.#startFrame);
     this.#startTimer();
-    this.#clearStates();
-    this.#playing = true;
-    this.dispatchEvent(new PlaybackEvent(PlaybackEvent.STATE_CHANGED));
+    this.#setState("playing");
   }
   /**
    * Pause playback at the current frame.
    */
   pause() {
     this.#clearTimer();
-    this.#clearStates();
-    this.#paused = true;
-    this.dispatchEvent(new PlaybackEvent(PlaybackEvent.STATE_CHANGED));
+    this.#setState("paused");
   }
   /**
-   * Resume playback at the current frame.
+   * Resume playback from the current frame.
    */
   resume() {
     this.#startTimer();
-    this.#clearStates();
-    this.#playing = true;
-    this.dispatchEvent(new PlaybackEvent(PlaybackEvent.STATE_CHANGED));
+    this.#setState("playing");
   }
   /**
-   * Stop playback and return to the first frame, or the last frame if 'reverse' is true.
+   * Stop playback and return to the first frame, or the last frame if 'reverse' is set.
    */
   stop() {
     this.#clearTimer();
-    this.currentFrame = this.reverse ? this.totalFrames : 1;
-    this.#clearStates();
-    this.#stopped = true;
-    this.dispatchEvent(new PlaybackEvent(PlaybackEvent.STATE_CHANGED));
+    this.#seek(this.#startFrame);
+    this.#setState("stopped");
   }
   /**
    * Go to a specific frame and resume playback from there.
-   * @param {number} frame 
+   * @param {number} frame
    */
   gotoAndPlay(frame) {
     this.currentFrame = frame;
@@ -190,7 +174,7 @@ class HTMLFrameSeqElement extends HTMLElement {
   }
   /**
    * Go to a specific frame and pause playback.
-   * @param {number} frame 
+   * @param {number} frame
    */
   gotoAndPause(frame) {
     this.currentFrame = frame;
@@ -200,20 +184,57 @@ class HTMLFrameSeqElement extends HTMLElement {
    * Advance by one frame.
    */
   nextFrame() {
-    this.currentFrame = Math.min(this.currentFrame + 1, this.totalFrames);
+    this.#seek(this.#currentFrame + 1);
   }
   /**
    * Go back one frame.
    */
   prevFrame() {
-    this.currentFrame = Math.max(this.currentFrame - 1, 1);
+    this.#seek(this.#currentFrame - 1);
   }
+  // LIFECYCLE
   connectedCallback() {
+    if (this.#initialised) {
+      if (this.playing) {
+        this.#startTimer();
+      }
+      this.#render();
+      return;
+    }
+    this.#initialised = true;
     if (this.preload) {
-      this.#preloadFrames().then(() => this.#start());
+      this.#preloadFrames().then(() => {
+        if (this.isConnected) {
+          this.#start();
+        }
+      });
     } else {
       this.#start();
     }
+    this.#render();
+  }
+  disconnectedCallback() {
+    this.#clearTimer();
+    this.#cancelRender();
+  }
+  attributeChangedCallback(name, oldValue, newValue) {
+    if (name === "fps") {
+      if (newValue !== null && !(Number(newValue) > 0)) {
+        console.warn(`frame-seq: invalid fps "${newValue}". Using ${DEFAULT_FPS}.`);
+      }
+      if (this.playing) {
+        this.#startTimer();
+      }
+    }
+    this.#emitStateChanged();
+  }
+  // INTERNALS
+  /** @type {Element[]} */
+  get #frames() {
+    return this.#slot.assignedElements();
+  }
+  get #startFrame() {
+    return this.reverse ? this.totalFrames : 1;
   }
   #start() {
     if (this.autoplay) {
@@ -223,113 +244,84 @@ class HTMLFrameSeqElement extends HTMLElement {
     }
   }
   /**
-   * Decode every frame image so playback does not stall on first showing.
-   * Resolves once all frames have been decoded (or failed to decode).
+   * Move the playhead, clamped to the available frames, and schedule a redraw.
+   * @param {number} frame
+   */
+  #seek(frame) {
+    this.#currentFrame = Math.min(Math.max(1, frame), Math.max(1, this.totalFrames));
+    this.#requestRender();
+  }
+  #setState(state) {
+    this.#state = state;
+    this.#emitStateChanged();
+  }
+  #emitStateChanged() {
+    this.dispatchEvent(new PlaybackEvent(PlaybackEvent.STATE_CHANGED));
+  }
+  #onFramesChanged() {
+    this.#seek(this.#currentFrame);
+    this.#render();
+  }
+  /**
+   * Decode every image in the frames so playback does not stall on first showing.
+   * Resolves once all have been decoded (or failed to decode).
    * @returns {Promise<void>}
    */
   #preloadFrames() {
-    if (this.#loaded) {
-      return Promise.resolve();
-    }
-    if (!this.#preloading) {
-      const images = Array.from(this.#shadow.children).filter((el) => el instanceof HTMLImageElement);
-      this.#preloading = Promise.all(images.map((img) => img.decode().catch(() => {
-      }))).then(() => {
-        this.#loaded = true;
-        this.dispatchEvent(new Event("loaded"));
-      });
-    }
+    this.#preloading ??= (async () => {
+      const images = this.#frames.flatMap((frame) => frame instanceof HTMLImageElement ? [frame] : [...frame.querySelectorAll("img")]);
+      await Promise.allSettled(images.map((img) => img.decode()));
+      this.#loaded = true;
+      this.dispatchEvent(new Event("loaded"));
+    })();
     return this.#preloading;
-  }
-  disconnectedCallback() {
-  }
-  attributeChangedCallback(name, oldValue, newValue) {
-    switch (name) {
-      case "autoplay":
-        break;
-      case "preload":
-        break;
-      case "firstframe":
-      case "src":
-        break;
-      case "reverse":
-        break;
-      case "loop":
-        break;
-      case "pingpong":
-        break;
-      case "fps":
-        if (isNaN(this.fps)) {
-          throw new TypeError("FPS must be a number.");
-        }
-        if (this.#frameTimer) {
-          this.resume();
-        }
-        break;
-      case "width":
-      case "height":
-        break;
-      default:
-        throw new Error(`${name} is not a recognised attribute.`);
-    }
-    this.dispatchEvent(new PlaybackEvent(PlaybackEvent.STATE_CHANGED));
   }
   #startTimer() {
     this.#clearTimer();
-    let fps = this.fps || this.#DEFAULT_FPS, ms = Math.floor(1e3 / fps);
-    this.#frameTimer = window.setInterval(() => this.#update(), ms);
+    this.#frameTimer = setInterval(() => this.#tick(), Math.floor(1e3 / this.fps));
   }
   #clearTimer() {
-    if (this.#frameTimer) {
-      window.clearInterval(this.#frameTimer);
-      this.#frameTimer = null;
-    }
+    clearInterval(this.#frameTimer);
+    this.#frameTimer = null;
   }
-  #update() {
-    if (this.reverse) {
-      if (this.currentFrame > 1) {
-        this.currentFrame--;
-      } else if (this.loop) {
-        this.currentFrame = this.totalFrames;
-      } else {
-        this.pause();
-      }
+  /** Advance one step in the playback direction, handling the end of the sequence. */
+  #tick() {
+    const step = this.reverse ? -1 : 1;
+    const next = this.#currentFrame + step;
+    if (next >= 1 && next <= this.totalFrames) {
+      this.#seek(next);
+    } else if (this.loop) {
+      this.#seek(step > 0 ? 1 : this.totalFrames);
     } else {
-      if (this.currentFrame < this.totalFrames) {
-        this.currentFrame++;
-      } else if (this.loop) {
-        this.currentFrame = 1;
-      } else {
-        this.pause();
-      }
+      this.pause();
     }
   }
-  redraw(timestamp) {
-    this.#clearFrames();
+  /** Coalesce redraws so several changes within one frame render once. */
+  #requestRender() {
+    this.#renderRequest ??= requestAnimationFrame(() => {
+      this.#renderRequest = null;
+      this.#render();
+    });
+  }
+  #cancelRender() {
+    if (this.#renderRequest !== null) {
+      cancelAnimationFrame(this.#renderRequest);
+      this.#renderRequest = null;
+    }
+  }
+  #render() {
+    this.#cancelRender();
+    const frames = this.#frames;
+    if (frames.length === 0) {
+      return;
+    }
     this.dispatchEvent(new Event("enterFrame"));
-    this.#shadow.children[this.currentFrame - 1].style.removeProperty("display");
-    this.#cleanUp();
-  }
-  #clearFrames() {
-    for (let i = 0; i < this.#shadow.children.length; i++) {
-      this.#shadow.children[i].style.display = "none";
-    }
-  }
-  #clearStates() {
-    this.#playing = false;
-    this.#paused = false;
-    this.#stopped = false;
-  }
-  #cleanUp() {
+    const current = this.#currentFrame - 1;
+    frames.forEach((frame, i) => {
+      frame.style.display = i === current ? "" : "none";
+    });
   }
 }
-class PlaybackEvent extends Event {
-  static PLAYING = "playbackStarted";
-  static PAUSED = "playbackPaused";
-  static STOPPED = "playbackStopped";
-  static STATE_CHANGED = "stateChanged";
-  constructor(...args) {
-    super(...args);
-  }
+if (!customElements.get("frame-seq")) {
+  customElements.define("frame-seq", HTMLFrameSeqElement);
 }
-customElements.define("frame-seq", HTMLFrameSeqElement);

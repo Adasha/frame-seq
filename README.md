@@ -1,7 +1,7 @@
 # frame-seq
 A declarative, framework-agnostic element for nested image sequences.
 
-Early alpha. Preloading not implemented yet so it will stutter through first playthrough.
+Early alpha. Without the `preload` attribute, image frames may stutter on the first playthrough.
 
 Not a lot of demo stuff yet, but there is my [basic test suite](http://lab.adasha.com/frame-seq).
 
@@ -33,7 +33,7 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 
 ## Usage
 
-To use, embed JS file in `dist` and add the `<frame-seq>` element to your HTML. Any elements nested inside will be played back in order of the HTML.
+To use, embed JS file in `dist` and add the `<frame-seq>` element to your HTML. Any elements nested inside will be played back in order of the HTML. Frames stay in the page DOM (they are projected through a slot), so they can be styled with ordinary CSS and added or removed at any time.
 
 
 ```HTML
@@ -55,7 +55,7 @@ To use, embed JS file in `dist` and add the `<frame-seq>` element to your HTML. 
 
 ### Attributes
 
-- `fps` - Playback speed (frames-per-second). Default 12.
+- `fps` - Playback speed (frames-per-second). Default 15; invalid or non-positive values fall back to the default.
 - `autoplay` - Boolean: Begin playback as soon as element is rendered.
 - `reverse` - Boolean: Playback is in opposite direction.
 - `pingpong` - Boolean: Doesn't do anything yet.
@@ -77,6 +77,7 @@ All attributes are also expressed as properties. Additional properties are:
 - `paused` - Boolean: Whether the animation is currently paused (read-only).
 - `loaded` - Boolean: Whether preloading has finished (read-only). Always `false` unless `preload` is set.
 - `stopped` - Boolean: Whether the animation is currently stopped (read-only).
+- `state` - `'playing'`, `'paused'` or `'stopped'` (read-only).
 
 
 
@@ -89,7 +90,7 @@ These methods will almost certainly be thinned out in a future version.
 - `resume()`
 - `stop()`
 - `gotoAndPlay(frame)`
-- `gotoAndResume(frame)`
+- `gotoAndPause(frame)`
 - `nextFrame()`
 - `prevFrame()`
 
