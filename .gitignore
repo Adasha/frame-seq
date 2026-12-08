@@ -62,3 +62,6 @@ typings/
 
 # Dreamweaver notes
 **/_notes/
+
+# Build artefacts
+docs/

@@ -101,3 +101,20 @@ These methods will almost certainly be thinned out in a future version.
 - `enterFrame` - At the beginning of each redraw.
 - `loaded` - When preloading has finished (only fires with `preload`).
 
+
+
+
+## Development
+
+Requires Node 20+ (see `.nvmrc`).
+
+```sh
+npm install
+npm run dev     # serve the repo with live-built dist at http://localhost:8000/tests/suite.html
+npm test        # unit tests (Vitest + jsdom)
+npm run lint    # ESLint
+npm run build   # write dist/HTMLFrameSeqElement.js and a minified build with source map
+npm run docs    # generate API docs into docs/
+```
+
+`dist/` is committed so the element can be used straight from the repo; CI fails if it is out of date with `src/`.
