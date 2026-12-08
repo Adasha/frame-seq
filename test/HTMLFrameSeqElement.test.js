@@ -134,7 +134,8 @@ describe('<frame-seq>', () => {
         vi.useFakeTimers();
         const el = mount('fps="10"', 3);
         el.play();
-        vi.advanceTimersByTime(100);
+        // Fake animation frames arrive every 16ms, so a 100ms frame steps on the first one after it.
+        vi.advanceTimersByTime(120);
         expect(el.currentFrame).toBe(2);
         vi.advanceTimersByTime(100);
         expect(el.currentFrame).toBe(3);
@@ -146,7 +147,7 @@ describe('<frame-seq>', () => {
         vi.useFakeTimers();
         const el = mount('fps="10" loop', 3);
         el.play();
-        vi.advanceTimersByTime(300);
+        vi.advanceTimersByTime(320);
         expect(el.currentFrame).toBe(1);
         expect(el.playing).toBe(true);
         el.stop();
@@ -157,7 +158,7 @@ describe('<frame-seq>', () => {
         const el = mount('fps="10" reverse', 3);
         el.play();
         expect(el.currentFrame).toBe(3);
-        vi.advanceTimersByTime(100);
+        vi.advanceTimersByTime(120);
         expect(el.currentFrame).toBe(2);
         el.stop();
     });
@@ -188,6 +189,35 @@ describe('<frame-seq>', () => {
         expect(listener).toHaveBeenCalledTimes(1);
         expect(el.playing).toBe(true);
         el.stop();
+    });
+
+    it('keeps to the fps when it exceeds the display refresh rate', () => {
+        vi.useFakeTimers();
+        const el = mount('fps="125" loop', 20);
+        el.play();
+        // 8ms per frame against 16ms animation frames: two steps each time.
+        vi.advanceTimersByTime(80);
+        expect(el.currentFrame).toBe(11);
+        el.stop();
+    });
+
+    it('steps once rather than catching up after a long gap', () => {
+        const callbacks = [];
+        vi.stubGlobal('requestAnimationFrame', callback => callbacks.push(callback));
+        vi.stubGlobal('cancelAnimationFrame', () => {});
+        try
+        {
+            const el = mount('fps="10" loop', 20);
+            el.play();
+            const start = performance.now();
+            callbacks.splice(0).forEach(callback => callback(start + 5000)); // e.g. tab was in the background
+            expect(el.currentFrame).toBe(2);
+            el.stop();
+        }
+        finally
+        {
+            vi.unstubAllGlobals();
+        }
     });
 
     it('stops its timer when removed from the document', () => {

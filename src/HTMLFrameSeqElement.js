@@ -16,6 +16,9 @@ class PlaybackEvent extends Event
 /** @typedef {'stopped' | 'playing' | 'paused'} PlaybackState */
 
 const DEFAULT_FPS = 15;
+// A gap longer than this between animation frames (e.g. a backgrounded tab)
+// resumes with a single step rather than jumping ahead to catch up.
+const MAX_FRAME_GAP_MS = 250;
 
 
 
@@ -39,7 +42,9 @@ class HTMLFrameSeqElement extends HTMLElement
     #currentFrame = 1;
     /** @type {PlaybackState} */
     #state = 'stopped';
-    #frameTimer = null;
+    #playbackRequest = null;
+    #lastFrameTime = 0;
+    #elapsed = 0;
     #renderRequest = null;
     #initialised = false;
     #loaded = false;
@@ -235,7 +240,7 @@ class HTMLFrameSeqElement extends HTMLElement
     play()
     {
         this.#seek(this.#startFrame);
-        this.#startTimer();
+        this.#startPlayback();
         this.#setState('playing');
     }
 
@@ -244,7 +249,7 @@ class HTMLFrameSeqElement extends HTMLElement
      */
     pause()
     {
-        this.#clearTimer();
+        this.#stopPlayback();
         this.#setState('paused');
     }
 
@@ -253,7 +258,7 @@ class HTMLFrameSeqElement extends HTMLElement
      */
     resume()
     {
-        this.#startTimer();
+        this.#startPlayback();
         this.#setState('playing');
     }
 
@@ -262,7 +267,7 @@ class HTMLFrameSeqElement extends HTMLElement
      */
     stop()
     {
-        this.#clearTimer();
+        this.#stopPlayback();
         this.#seek(this.#startFrame);
         this.#setState('stopped');
     }
@@ -314,7 +319,7 @@ class HTMLFrameSeqElement extends HTMLElement
             // Re-inserted (e.g. moved in the DOM): carry on where we left off.
             if(this.playing)
             {
-                this.#startTimer();
+                this.#startPlayback();
             }
             this.#render();
             return;
@@ -340,7 +345,7 @@ class HTMLFrameSeqElement extends HTMLElement
 
     disconnectedCallback()
     {
-        this.#clearTimer();
+        this.#stopPlayback();
         this.#cancelRender();
     }
 
@@ -354,7 +359,7 @@ class HTMLFrameSeqElement extends HTMLElement
             }
             if(this.playing)
             {
-                this.#startTimer();
+                this.#startPlayback();
             }
         }
         // 'preload' and 'autoplay' are applied on connection; the rest are read on demand.
@@ -432,17 +437,57 @@ class HTMLFrameSeqElement extends HTMLElement
         return this.#preloading;
     }
 
-    #startTimer()
+    #startPlayback()
     {
-        this.#clearTimer();
-        this.#frameTimer = setInterval(() => this.#tick(), Math.floor(1000 / this.fps));
+        this.#stopPlayback();
+        this.#lastFrameTime = performance.now();
+        this.#elapsed = 0;
+        this.#playbackRequest = requestAnimationFrame(this.#onAnimationFrame);
     }
 
-    #clearTimer()
+    #stopPlayback()
     {
-        clearInterval(this.#frameTimer);
-        this.#frameTimer = null;
+        if(this.#playbackRequest !== null)
+        {
+            cancelAnimationFrame(this.#playbackRequest);
+            this.#playbackRequest = null;
+        }
     }
+
+    /**
+     * Playback loop: accumulate real elapsed time and step once per frame interval,
+     * so playback keeps to the fps regardless of display refresh rate.
+     * @param {DOMHighResTimeStamp} now
+     */
+    #onAnimationFrame = now => {
+        this.#playbackRequest = null;
+
+        const interval = 1000 / this.fps;
+        let delta = Math.max(0, now - this.#lastFrameTime);
+        if(delta > Math.max(interval, MAX_FRAME_GAP_MS))
+        {
+            delta = interval;
+        }
+        this.#lastFrameTime = now;
+        this.#elapsed += delta;
+
+        const frameBefore = this.#currentFrame;
+        while(this.#elapsed >= interval && this.playing)
+        {
+            this.#elapsed -= interval;
+            this.#tick();
+        }
+        if(this.#currentFrame !== frameBefore)
+        {
+            // Render in this animation frame rather than queueing for the next.
+            this.#render();
+        }
+
+        if(this.playing)
+        {
+            this.#playbackRequest = requestAnimationFrame(this.#onAnimationFrame);
+        }
+    };
 
     /** Advance one step in the playback direction, handling the end of the sequence. */
     #tick()

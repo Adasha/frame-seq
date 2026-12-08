@@ -55,7 +55,7 @@ To use, embed JS file in `dist` and add the `<frame-seq>` element to your HTML. 
 
 ### Attributes
 
-- `fps` - Playback speed (frames-per-second). Default 15; invalid or non-positive values fall back to the default.
+- `fps` - Playback speed (frames-per-second). Default 15; invalid or non-positive values fall back to the default. Timed with `requestAnimationFrame`, so playback holds in background tabs and resumes from the same frame.
 - `autoplay` - Boolean: Begin playback as soon as element is rendered.
 - `reverse` - Boolean: Playback is in opposite direction.
 - `pingpong` - Boolean: Doesn't do anything yet.
