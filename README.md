@@ -19,7 +19,6 @@ Not a lot of demo stuff yet, but there is my [basic test suite](http://lab.adash
 ### TBD before v1:
 - pingpong playback
 - buffering
-- preloading
 - folder-based image sequences
 - size mismatch management
 - finer-grained events
@@ -62,7 +61,7 @@ To use, embed JS file in `dist` and add the `<frame-seq>` element to your HTML. 
 - `loop` - Boolean: Playback automatically loops (regardless of direction).
 - `width` - Doesn't do anything yet.
 - `height` - Doesn't do anything yet.
-- `preload` - Boolean: Doesn't do anything yet.
+- `preload` - Boolean: Decodes all frames before playback starts. With `autoplay`, playback begins once the frames are ready.
 
 
 
@@ -75,6 +74,7 @@ All attributes are also expressed as properties. Additional properties are:
 - `duration` - The total running time of the animation, based on the current FPS (read-only).
 - `playing` - Boolean: Whether the animation is currently playing (read-only).
 - `paused` - Boolean: Whether the animation is currently paused (read-only).
+- `loaded` - Boolean: Whether preloading has finished (read-only). Always `false` unless `preload` is set.
 - `stopped` - Boolean: Whether the animation is currently stopped (read-only).
 
 
@@ -98,4 +98,5 @@ These methods will almost certainly be thinned out in a future version.
 
 - `stateChanged` - When the playback state has changed or any attribute is modified.
 - `enterFrame` - At the beginning of each redraw.
+- `loaded` - When preloading has finished (only fires with `preload`).
 
