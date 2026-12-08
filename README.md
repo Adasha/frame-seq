@@ -17,16 +17,19 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 * fps control
 * simple events
 
-### TBD before v1:
-- pingpong playback
-- buffering
-- folder-based image sequences
-- size mismatch management
-- finer-grained events
+### TBD before v1 ([milestone](https://github.com/Adasha/frame-seq/milestone/1))
+- pingpong playback ([#9](https://github.com/Adasha/frame-seq/issues/9))
+- buffering ([#10](https://github.com/Adasha/frame-seq/issues/10))
+- folder-based image sequences ([#11](https://github.com/Adasha/frame-seq/issues/11))
+- size mismatch management ([#12](https://github.com/Adasha/frame-seq/issues/12))
+- finer-grained events ([#13](https://github.com/Adasha/frame-seq/issues/13))
+- `data-sorting` attribute for frame order: child order, numeric frame order, reversed ([#15](https://github.com/Adasha/frame-seq/issues/15))
 
 
-### Post v1
-- Onion skinning
+### Post v1 ([milestone](https://github.com/Adasha/frame-seq/milestone/2))
+- onion skinning ([#14](https://github.com/Adasha/frame-seq/issues/14))
+- sprite sheets ([#16](https://github.com/Adasha/frame-seq/issues/16))
+- video frames ([#17](https://github.com/Adasha/frame-seq/issues/17))
 
 
 
