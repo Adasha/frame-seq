@@ -5,13 +5,16 @@ class PlaybackEvent extends Event {
   static STATE_CHANGED = "stateChanged";
 }
 const DEFAULT_FPS = 15;
+const MAX_FRAME_GAP_MS = 250;
 class HTMLFrameSeqElement extends HTMLElement {
   static observedAttributes = ["autoplay", "firstframe", "fps", "height", "loop", "pingpong", "preload", "reverse", "src", "width"];
   #slot;
   #currentFrame = 1;
   /** @type {PlaybackState} */
   #state = "stopped";
-  #frameTimer = null;
+  #playbackRequest = null;
+  #lastFrameTime = 0;
+  #elapsed = 0;
   #renderRequest = null;
   #initialised = false;
   #loaded = false;
@@ -139,28 +142,28 @@ class HTMLFrameSeqElement extends HTMLElement {
    */
   play() {
     this.#seek(this.#startFrame);
-    this.#startTimer();
+    this.#startPlayback();
     this.#setState("playing");
   }
   /**
    * Pause playback at the current frame.
    */
   pause() {
-    this.#clearTimer();
+    this.#stopPlayback();
     this.#setState("paused");
   }
   /**
    * Resume playback from the current frame.
    */
   resume() {
-    this.#startTimer();
+    this.#startPlayback();
     this.#setState("playing");
   }
   /**
    * Stop playback and return to the first frame, or the last frame if 'reverse' is set.
    */
   stop() {
-    this.#clearTimer();
+    this.#stopPlayback();
     this.#seek(this.#startFrame);
     this.#setState("stopped");
   }
@@ -196,7 +199,7 @@ class HTMLFrameSeqElement extends HTMLElement {
   connectedCallback() {
     if (this.#initialised) {
       if (this.playing) {
-        this.#startTimer();
+        this.#startPlayback();
       }
       this.#render();
       return;
@@ -214,7 +217,7 @@ class HTMLFrameSeqElement extends HTMLElement {
     this.#render();
   }
   disconnectedCallback() {
-    this.#clearTimer();
+    this.#stopPlayback();
     this.#cancelRender();
   }
   attributeChangedCallback(name, oldValue, newValue) {
@@ -223,7 +226,7 @@ class HTMLFrameSeqElement extends HTMLElement {
         console.warn(`frame-seq: invalid fps "${newValue}". Using ${DEFAULT_FPS}.`);
       }
       if (this.playing) {
-        this.#startTimer();
+        this.#startPlayback();
       }
     }
     this.#emitStateChanged();
@@ -276,14 +279,44 @@ class HTMLFrameSeqElement extends HTMLElement {
     })();
     return this.#preloading;
   }
-  #startTimer() {
-    this.#clearTimer();
-    this.#frameTimer = setInterval(() => this.#tick(), Math.floor(1e3 / this.fps));
+  #startPlayback() {
+    this.#stopPlayback();
+    this.#lastFrameTime = performance.now();
+    this.#elapsed = 0;
+    this.#playbackRequest = requestAnimationFrame(this.#onAnimationFrame);
   }
-  #clearTimer() {
-    clearInterval(this.#frameTimer);
-    this.#frameTimer = null;
+  #stopPlayback() {
+    if (this.#playbackRequest !== null) {
+      cancelAnimationFrame(this.#playbackRequest);
+      this.#playbackRequest = null;
+    }
   }
+  /**
+   * Playback loop: accumulate real elapsed time and step once per frame interval,
+   * so playback keeps to the fps regardless of display refresh rate.
+   * @param {DOMHighResTimeStamp} now
+   */
+  #onAnimationFrame = (now) => {
+    this.#playbackRequest = null;
+    const interval = 1e3 / this.fps;
+    let delta = Math.max(0, now - this.#lastFrameTime);
+    if (delta > Math.max(interval, MAX_FRAME_GAP_MS)) {
+      delta = interval;
+    }
+    this.#lastFrameTime = now;
+    this.#elapsed += delta;
+    const frameBefore = this.#currentFrame;
+    while (this.#elapsed >= interval && this.playing) {
+      this.#elapsed -= interval;
+      this.#tick();
+    }
+    if (this.#currentFrame !== frameBefore) {
+      this.#render();
+    }
+    if (this.playing) {
+      this.#playbackRequest = requestAnimationFrame(this.#onAnimationFrame);
+    }
+  };
   /** Advance one step in the playback direction, handling the end of the sequence. */
   #tick() {
     const step = this.reverse ? -1 : 1;
