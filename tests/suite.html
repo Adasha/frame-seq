@@ -22,6 +22,12 @@
 
                 <frame-seq id="test-src" src="walk/walk[0001-0008].png" fps="12" autoplay loop></frame-seq>
 
+                <!-- Frames of different sizes, fitted to one box. -->
+                <frame-seq id="test-fit" width="320" height="320" fps="2" autoplay loop style="background: #ddd">
+                    <img src="walk/walk0001.png" alt="">
+                    <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='100'%3E%3Ccircle cx='50' cy='50' r='50'/%3E%3Ccircle cx='350' cy='50' r='50'/%3E%3C/svg%3E" alt="">
+                    <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='150'%3E%3Ccircle cx='25' cy='25' r='25'/%3E%3Ccircle cx='25' cy='125' r='25'/%3E%3C/svg%3E" alt="">
+                </frame-seq>
 
             </section>
 
@@ -52,6 +58,15 @@
                     <option>reverse</option>
                 </select>
                 <button id="shuffle-button">Shuffle HTML order</button>
+                <br>
+                <label for="fit-select">Fit (third animation):</label>
+                <select id="fit-select">
+                    <option>contain</option>
+                    <option>cover</option>
+                    <option>fill</option>
+                    <option>none</option>
+                    <option>scale-down</option>
+                </select>
             </aside>
         </div>
         <script src="../dist/HTMLFrameSeqElement.js"></script>
@@ -157,6 +172,9 @@
             });
             document.getElementById('sorting-select').addEventListener('change', event => {
                 anim.dataset.sorting = event.target.value;
+            });
+            document.getElementById('fit-select').addEventListener('change', event => {
+                document.getElementById('test-fit').fit = event.target.value;
             });
             document.getElementById('shuffle-button').addEventListener('click', () => {
                 const frames = [...anim.children];
