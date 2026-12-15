@@ -751,6 +751,59 @@ describe('<frame-seq>', () => {
         });
     });
 
+    describe('sizing', () => {
+        // jsdom has no layout, so check the styles the element generates.
+        const styles = el => el.shadowRoot.adoptedStyleSheets
+            .flatMap(sheet => [...sheet.cssRules]).map(rule => rule.cssText).join(' ');
+
+        it('leaves frames alone without a size or fit', () => {
+            expect(styles(mount())).toBe('');
+        });
+
+        it.each([
+            ['width="320"', /width: 320px/],
+            ['height=" 24.5px "', /height: 24\.5px/],
+            ['width="50%"', /width: 50%/],
+        ])('sizes itself with %s', (attrs, expected) => {
+            const css = styles(mount(attrs));
+            expect(css).toMatch(expected);
+            expect(css).toContain('object-fit: contain');
+        });
+
+        it('goes back to the natural size when the attributes are removed', () => {
+            const el = mount('width="320" fit="cover"');
+            el.removeAttribute('width');
+            expect(styles(el)).not.toContain('320px');
+            expect(styles(el)).toContain('object-fit: cover');
+            el.removeAttribute('fit');
+            expect(styles(el)).toBe('');
+        });
+
+        it('applies fit, warning about unknown values', () => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const el = mount('width="320"');
+            expect(el.fit).toBe('contain');
+            el.fit = 'COVER';
+            expect(el.fit).toBe('cover');
+            expect(styles(el)).toContain('object-fit: cover');
+            expect(warn).not.toHaveBeenCalled();
+            el.fit = 'squash';
+            expect(el.fit).toBe('contain');
+            expect(styles(el)).toContain('object-fit: contain');
+            expect(warn).toHaveBeenCalledTimes(1);
+            warn.mockRestore();
+        });
+
+        it.each(['auto', '-5', '10em', '1px; color: red', ''])('warns about and ignores the size "%s"', value => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const el = mount();
+            el.width = value;
+            expect(styles(el)).toBe('');
+            expect(warn).toHaveBeenCalledTimes(1);
+            warn.mockRestore();
+        });
+    });
+
     it('computes duration from fps', () => {
         const el = mount('fps="5"', 10);
         expect(el.duration).toBe(2);

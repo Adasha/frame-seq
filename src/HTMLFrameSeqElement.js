@@ -39,6 +39,35 @@ const SORTINGS = ['default', 'frame', 'reverse'];
 // Compares digits within names by value, so frame2 comes before frame10.
 const FILENAME_ORDER = new Intl.Collator('en', { numeric: true });
 
+/** @typedef {'contain' | 'cover' | 'fill' | 'none' | 'scale-down'} FrameFit */
+
+const FITS = ['contain', 'cover', 'fill', 'none', 'scale-down'];
+
+// Lays frames out in a box of the element's own size. Used only when it has one.
+// Page styles beat :host and ::slotted, so a page can still set its own size, display or
+// object-fit. The frame sizes are !important because common resets such as
+// img { max-width: 100%; height: auto } would otherwise break the fit.
+const BOX_STYLES = `
+    :host { display: inline-grid; grid-template: 100% / 100%; min-height: 0; overflow: clip; }
+    :host([hidden]) { display: none; }
+    ::slotted(:is(img, video, canvas, svg)), [part=frame] {
+        display: block;
+        width: 100% !important; height: 100% !important;
+        min-width: 0 !important; min-height: 0 !important;
+        max-width: none !important; max-height: none !important;
+    }`;
+
+/**
+ * Convert a 'width' or 'height' attribute to a CSS length.
+ * @param {string | null} value Pixels (`320` or `320px`) or a percentage (`50%`).
+ * @returns {string} Empty if missing or invalid.
+ */
+function parseDimension(value)
+{
+    const [, number, unit] = value?.trim().match(/^(\d+(?:\.\d+)?|\.\d+)(px|%)?$/i) ?? [];
+    return number ? number + (unit ?? 'px') : '';
+}
+
 // Guards against a mistyped range creating enough images to freeze the page.
 const MAX_SRC_FRAMES = 10000;
 
@@ -157,9 +186,10 @@ function isImageReady(img)
  */
 class HTMLFrameSeqElement extends HTMLElement
 {
-    static observedAttributes = ['autoplay', 'buffer', 'data-sorting', 'firstframe', 'fps', 'height', 'loop', 'pingpong', 'preload', 'reverse', 'src', 'width'];
+    static observedAttributes = ['autoplay', 'buffer', 'data-sorting', 'firstframe', 'fit', 'fps', 'height', 'loop', 'pingpong', 'preload', 'reverse', 'src', 'width'];
 
     #slot;
+    #boxStyles = new CSSStyleSheet();
     #currentFrame = 1;
     /** @type {PlaybackState} */
     #state = 'stopped';
@@ -193,6 +223,7 @@ class HTMLFrameSeqElement extends HTMLElement
         this.#slot = document.createElement('slot');
         this.#slot.addEventListener('slotchange', () => this.#onFramesChanged());
         shadow.append(this.#slot);
+        shadow.adoptedStyleSheets = [this.#boxStyles];
     }
 
 
@@ -357,6 +388,25 @@ class HTMLFrameSeqElement extends HTMLElement
         this.toggleAttribute('preload', Boolean(value));
     }
 
+    /**
+     * How images are scaled to the element's size, as in CSS `object-fit`.
+     * @type {FrameFit}
+     */
+    get fit()
+    {
+        const fit = this.getAttribute('fit')?.toLowerCase();
+        return FITS.includes(fit) ? fit : 'contain';
+    }
+
+    set fit(value)
+    {
+        this.setAttribute('fit', value);
+    }
+
+    /**
+     * The width of the element, in pixels or as a percentage.
+     * @type {string | null}
+     */
     get width()
     {
         return this.getAttribute('width');
@@ -367,6 +417,10 @@ class HTMLFrameSeqElement extends HTMLElement
         this.setAttribute('width', value);
     }
 
+    /**
+     * The height of the element, in pixels or as a percentage.
+     * @type {string | null}
+     */
     get height()
     {
         return this.getAttribute('height');
@@ -568,6 +622,22 @@ class HTMLFrameSeqElement extends HTMLElement
                 this.#requestRender();
             }
         }
+        else if(name === 'width' || name === 'height')
+        {
+            if(newValue !== null && !parseDimension(newValue))
+            {
+                console.warn(`frame-seq: invalid ${name} "${newValue}". Use pixels or a percentage, e.g. "320" or "50%".`);
+            }
+            this.#applySize();
+        }
+        else if(name === 'fit')
+        {
+            if(newValue !== null && !FITS.includes(newValue.toLowerCase()))
+            {
+                console.warn(`frame-seq: unknown fit "${newValue}". Using "contain".`);
+            }
+            this.#applySize();
+        }
         else if(name === 'src' && newValue !== oldValue)
         {
             this.#applySrc(newValue);
@@ -676,6 +746,19 @@ class HTMLFrameSeqElement extends HTMLElement
     #emitStateChanged()
     {
         this.#emit(PlaybackEvent.STATE_CHANGED);
+    }
+
+    /**
+     * Size the element and fit its frames to it. Without a size or a 'fit' there is
+     * no box to fit frames to, so they keep their own sizes.
+     */
+    #applySize()
+    {
+        const width = parseDimension(this.width);
+        const height = parseDimension(this.height);
+        this.#boxStyles.replaceSync(!width && !height && !this.hasAttribute('fit') ? '' : `${BOX_STYLES}
+            :host { ${width && `width: ${width};`} ${height && `height: ${height};`} }
+            ::slotted(*), [part=frame] { object-fit: ${this.fit}; }`);
     }
 
     /**

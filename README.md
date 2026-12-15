@@ -20,10 +20,7 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 * playback events
 * frame sorting
 * buffering of upcoming frames
-
-### TBD before v1 ([milestone](https://github.com/Adasha/frame-seq/milestone/1))
-- size mismatch management ([#12](https://github.com/Adasha/frame-seq/issues/12))
-
+* fitting frames of different sizes to one size
 
 ### Post v1 ([milestone](https://github.com/Adasha/frame-seq/milestone/2))
 - onion skinning ([#14](https://github.com/Adasha/frame-seq/issues/14))
@@ -66,7 +63,7 @@ The range includes both ends. Numbers are zero-padded if either end is (`[01-10]
 These images are created inside the element's shadow DOM, so style them with `::part(frame)`:
 
 ```css
-frame-seq::part(frame) { width: 100%; }
+frame-seq::part(frame) { border-radius: 8px; }
 ```
 
 They have empty `alt` text. If the animation conveys something, describe it on the element itself: `<frame-seq role="img" aria-label="A person walking" ... >`.
@@ -81,14 +78,38 @@ They have empty `alt` text. If the animation conveys something, describe it on t
 - `reverse` - Boolean: Playback is in opposite direction.
 - `pingpong` - Boolean: Playback turns around at the end and returns to where it started. Plays there and back once, or continuously with `loop`. Combine with `reverse` to start from the last frame.
 - `loop` - Boolean: Playback automatically loops (regardless of direction).
-- `width` - Doesn't do anything yet.
-- `height` - Doesn't do anything yet.
+- `width`, `height` - The size of the element, in pixels (`320`) or as a percentage (`50%`). Frames are scaled to fit. See [Frame sizes](#frame-sizes).
+- `fit` - How images are scaled to the element's size: `contain` (default), `cover`, `fill`, `none` or `scale-down`, as in CSS [`object-fit`](https://developer.mozilla.org/en-US/docs/Web/CSS/object-fit).
 - `preload` - Boolean: Decodes all frames before playback starts. With `autoplay`, playback begins once the frames are ready.
 - `buffer` - How many upcoming frames to decode ahead during playback. Default 10; `0` turns buffering off, and invalid values fall back to the default. See [Buffering](#buffering).
 - `data-sorting` - The order of the frames:
   - `default` - The order of the HTML. Also used if the value is missing or unknown.
   - `frame` - By image filename, comparing numbers by value (`walk2.png` comes before `walk10.png`). Folders and query strings are ignored. A frame that isn't an image uses the first `<img>` inside it; frames without a filename go last.
   - `reverse` - The reverse order of the HTML. Unlike the `reverse` attribute, this changes the frame numbers rather than the playback direction, so using both plays in HTML order.
+
+
+
+### Frame sizes
+
+By default each frame keeps its own size, so if they differ the element changes size during playback. To keep it steady, set both `width` and `height`:
+
+```HTML
+<frame-seq src="walk/walk[0001-0008].png" width="320" height="240" fit="cover"></frame-seq>
+```
+
+With only one of them, the other follows each frame's proportions, so the element still changes size if those differ.
+
+You can size the element with CSS instead. Include `fit`, so that frames are scaled to it:
+
+```HTML
+<frame-seq src="walk/walk[0001-0008].png" fit="contain" style="width: 100%; aspect-ratio: 4 / 3"></frame-seq>
+```
+
+Once the element has a size or a `fit`:
+
+- `<img>`, `<video>`, `<canvas>` and `<svg>` frames fill the element, overriding their own width and height. SVGs scale by their `preserveAspectRatio` rather than `fit`. To position images within the element, use CSS `object-position`.
+- Other frames, such as a `<div>` or `<picture>`, are given the space but their contents aren't scaled. Style any images inside them yourself.
+- Anything that overflows is clipped.
 
 
 
