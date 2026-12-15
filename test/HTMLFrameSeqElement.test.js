@@ -573,6 +573,184 @@ describe('<frame-seq>', () => {
         });
     });
 
+    describe('buffering', () => {
+        // jsdom doesn't load images, so stand in for the browser's loading and decoding.
+        let pending, decoded, saved;
+
+        beforeEach(() => {
+            vi.useFakeTimers();
+            pending = new Map();
+            decoded = [];
+            saved = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, 'complete');
+            Object.defineProperty(HTMLImageElement.prototype, 'complete', {
+                configurable: true,
+                get() { return !pending.has(this); }
+            });
+            HTMLImageElement.prototype.decode = function()
+            {
+                decoded.push(this.getAttribute('src'));
+                return new Promise((resolve, reject) => pending.set(this, { resolve, reject }));
+            };
+        });
+
+        afterEach(() => {
+            document.body.innerHTML = '';
+            Object.defineProperty(HTMLImageElement.prototype, 'complete', saved);
+            delete HTMLImageElement.prototype.decode;
+        });
+
+        function mountImages(attrs, count = 6)
+        {
+            const imgs = Array.from({ length: count }, (_, i) => `<img src="${i + 1}">`).join('');
+            document.body.innerHTML = `<frame-seq fps="10" ${attrs}>${imgs}</frame-seq>`;
+            const el = document.querySelector('frame-seq');
+            el.log = [];
+            ['buffering', 'buffered', 'pause', 'ended'].forEach(type =>
+                el.addEventListener(type, () => el.log.push(type)));
+            return el;
+        }
+
+        async function settle(el, frames, outcome = 'resolve')
+        {
+            for(const frame of frames)
+            {
+                const img = el.children[frame - 1];
+                const request = pending.get(img);
+                pending.delete(img);
+                request[outcome]();
+            }
+            await vi.advanceTimersByTimeAsync(0);
+        }
+
+        it('reads the buffer size, with a default', () => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const el = mountImages('');
+            expect(el.buffer).toBe(10);
+            el.setAttribute('buffer', '');
+            expect(el.buffer).toBe(10);
+            el.buffer = 2.5;
+            expect(el.buffer).toBe(2);
+            el.buffer = 0;
+            expect(el.buffer).toBe(0);
+            expect(warn).not.toHaveBeenCalled();
+            el.buffer = -1;
+            expect(el.buffer).toBe(10);
+            expect(warn).toHaveBeenCalledTimes(1);
+            warn.mockRestore();
+        });
+
+        it('decodes only the upcoming frames, and only during playback', async () => {
+            const el = mountImages('buffer="2"');
+            expect(decoded).toEqual([]);
+            el.play();
+            expect(decoded).toEqual(['2', '3']);
+            await settle(el, [2, 3]);
+            await vi.advanceTimersByTimeAsync(120);
+            expect(el.currentFrame).toBe(2);
+            expect(decoded).toEqual(['2', '3', '4']);
+        });
+
+        it.each([
+            ['reverse', ['5', '4', '3']],
+            ['loop reverse data-sorting="reverse"', ['2', '3', '4']],
+        ])('follows the playback order with %s', (attrs, expected) => {
+            mountImages(`buffer="3" ${attrs}`).play();
+            expect(decoded).toEqual(expected);
+        });
+
+        it('looks past the end when looping or pingponging', () => {
+            const el = mountImages('buffer="3" loop');
+            el.gotoAndPlay(5);
+            expect(decoded).toEqual(['6', '1', '2']);
+            el.stop();
+            decoded.length = 0;
+            const pingpong = mountImages('buffer="3" pingpong');
+            pingpong.gotoAndPlay(5);
+            expect(decoded).toEqual(['6', '5', '4']);
+        });
+
+        it('waits for a full buffer when the next frame is not ready', async () => {
+            const el = mountImages('buffer="2"');
+            el.play();
+            await vi.advanceTimersByTimeAsync(1000);
+            expect(el.currentFrame).toBe(1);
+            expect(el.buffering).toBe(true);
+            expect(el.playing).toBe(true);
+            await settle(el, [2]);
+            await vi.advanceTimersByTimeAsync(100);
+            expect(el.currentFrame).toBe(1);
+            await settle(el, [3]);
+            await vi.advanceTimersByTimeAsync(20);
+            expect(el.currentFrame).toBe(2); // without skipping ahead to catch up
+            expect(el.buffering).toBe(false);
+            expect(el.log).toEqual(['buffering', 'buffered']);
+        });
+
+        it('does not wait for later frames while the next one is ready', async () => {
+            const el = mountImages('buffer="3"');
+            el.play();
+            await settle(el, [2]);
+            await vi.advanceTimersByTimeAsync(120);
+            expect(el.currentFrame).toBe(2);
+            expect(el.log).toEqual([]);
+        });
+
+        it('does not wait for frames it has already decoded', async () => {
+            const el = mountImages('buffer="1" loop', 3);
+            el.play();
+            for(const frame of [2, 3, 1])
+            {
+                await settle(el, [frame]);
+                await vi.advanceTimersByTimeAsync(112); // the first 16ms tick past 100ms
+            }
+            HTMLImageElement.prototype.decode = () => new Promise(() => {});
+            pending.clear();
+            await vi.advanceTimersByTimeAsync(1000);
+            expect(el.log).toEqual([]);
+        });
+
+        it('plays on past broken images', async () => {
+            const el = mountImages('', 3);
+            el.play();
+            await settle(el, [2, 3], 'reject');
+            await vi.advanceTimersByTimeAsync(500);
+            expect(el.log).toEqual(['pause', 'ended']);
+        });
+
+        it('never waits when switched off, even part way through a wait', async () => {
+            const el = mountImages('', 3);
+            el.play();
+            await vi.advanceTimersByTimeAsync(200);
+            expect(el.buffering).toBe(true);
+            el.buffer = 0;
+            await vi.advanceTimersByTimeAsync(500);
+            expect(el.log).toEqual(['buffering', 'buffered', 'pause', 'ended']);
+        });
+
+        it('stops waiting when paused, including from a buffering listener', async () => {
+            const el = mountImages('');
+            el.addEventListener('buffering', () => el.pause(), { once: true });
+            el.play();
+            await vi.advanceTimersByTimeAsync(500);
+            expect(el.paused).toBe(true);
+            expect(el.buffering).toBe(false);
+            el.resume();
+            await vi.advanceTimersByTimeAsync(500);
+            expect(el.buffering).toBe(true);
+            el.stop();
+            expect(el.buffering).toBe(false);
+            expect(el.log).toEqual(['buffering', 'pause', 'buffering']);
+        });
+
+        it('loads lazy images, which would otherwise stay unloaded while hidden', () => {
+            const el = mountImages('buffer="1"');
+            // jsdom doesn't reflect the loading attribute.
+            [...el.children].forEach(img => { img.loading = 'lazy'; });
+            el.play();
+            expect([...el.children].slice(0, 3).map(img => img.loading)).toEqual(['lazy', 'eager', 'lazy']);
+        });
+    });
+
     it('computes duration from fps', () => {
         const el = mount('fps="5"', 10);
         expect(el.duration).toBe(2);

@@ -1,7 +1,7 @@
 # frame-seq
 A declarative, framework-agnostic element for nested image sequences.
 
-Early alpha. Without the `preload` attribute, image frames may stutter on the first playthrough.
+Early alpha.
 
 Not a lot of demo stuff yet, but there is my [basic test suite](http://lab.adasha.com/frame-seq).
 
@@ -19,9 +19,9 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 * fps control
 * playback events
 * frame sorting
+* buffering of upcoming frames
 
 ### TBD before v1 ([milestone](https://github.com/Adasha/frame-seq/milestone/1))
-- buffering ([#10](https://github.com/Adasha/frame-seq/issues/10))
 - size mismatch management ([#12](https://github.com/Adasha/frame-seq/issues/12))
 
 
@@ -84,10 +84,21 @@ They have empty `alt` text. If the animation conveys something, describe it on t
 - `width` - Doesn't do anything yet.
 - `height` - Doesn't do anything yet.
 - `preload` - Boolean: Decodes all frames before playback starts. With `autoplay`, playback begins once the frames are ready.
+- `buffer` - How many upcoming frames to decode ahead during playback. Default 10; `0` turns buffering off, and invalid values fall back to the default. See [Buffering](#buffering).
 - `data-sorting` - The order of the frames:
   - `default` - The order of the HTML. Also used if the value is missing or unknown.
   - `frame` - By image filename, comparing numbers by value (`walk2.png` comes before `walk10.png`). Folders and query strings are ignored. A frame that isn't an image uses the first `<img>` inside it; frames without a filename go last.
   - `reverse` - The reverse order of the HTML. Unlike the `reverse` attribute, this changes the frame numbers rather than the playback direction, so using both plays in HTML order.
+
+
+
+### Buffering
+
+During playback, the next few frames are decoded before they are needed. If the next frame still isn't ready, playback holds on the current frame until the whole buffer is, then carries on without skipping any frames. On a slow connection this gives one longer wait instead of constant stuttering, but it means playback can take longer than `duration`.
+
+Set `buffer="0"` to keep to time regardless, showing frames whether or not they have loaded. Use `preload` to wait for every frame before starting.
+
+Frames with `loading="lazy"` are switched to `eager` as they enter the buffer, because browsers don't load lazy images while they are hidden.
 
 
 
@@ -102,6 +113,7 @@ All attributes are also expressed as properties (`data-sorting` as the standard 
 - `paused` - Boolean: Whether the animation is currently paused (read-only).
 - `loaded` - Boolean: Whether preloading has finished (read-only). Always `false` unless `preload` is set.
 - `stopped` - Boolean: Whether the animation is currently stopped (read-only).
+- `buffering` - Boolean: Whether playback is waiting for upcoming frames (read-only). `playing` stays `true` meanwhile.
 - `state` - `'playing'`, `'paused'` or `'stopped'` (read-only).
 
 
@@ -128,6 +140,8 @@ These methods will almost certainly be thinned out in a future version.
 - `stop` - When playback is stopped.
 - `loop` - Each time playback returns to its starting frame and begins again (only with `loop`).
 - `ended` - When playback reaches the end by itself, just after `pause`. Never fires with `loop`.
+- `buffering` - When playback has to wait for upcoming frames.
+- `buffered` - When those frames are ready and playback carries on. Doesn't fire if playback is paused or stopped during the wait.
 - `stateChanged` - After `play()`, `pause()`, `resume()` or `stop()`, or when any attribute is modified.
 - `enterFrame` - At the beginning of each redraw.
 - `loaded` - When preloading has finished (only fires with `preload`).

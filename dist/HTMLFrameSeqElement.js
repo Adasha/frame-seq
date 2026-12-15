@@ -4,6 +4,8 @@ class PlaybackEvent extends Event {
   static STOP = "stop";
   static LOOP = "loop";
   static ENDED = "ended";
+  static BUFFERING = "buffering";
+  static BUFFERED = "buffered";
   static STATE_CHANGED = "stateChanged";
 }
 const STATE_EVENTS = {
@@ -12,6 +14,7 @@ const STATE_EVENTS = {
   stopped: PlaybackEvent.STOP
 };
 const DEFAULT_FPS = 15;
+const DEFAULT_BUFFER = 10;
 const MAX_FRAME_GAP_MS = 250;
 const SORTINGS = ["default", "frame", "reverse"];
 const FILENAME_ORDER = new Intl.Collator("en", { numeric: true });
@@ -39,8 +42,25 @@ function getFrameFilename(frame) {
   const src = img?.getAttribute("src")?.trim() ?? "";
   return /^(data|blob):/i.test(src) ? "" : src.split(/[?#]/)[0].split("/").pop();
 }
+function getFrameImages(frame) {
+  return frame instanceof HTMLImageElement ? [frame] : [...frame.querySelectorAll("img")];
+}
+const decodedImages = /* @__PURE__ */ new WeakSet();
+async function decodeImage(img) {
+  if (img.loading === "lazy") {
+    img.loading = "eager";
+  }
+  try {
+    await img.decode();
+  } catch {
+  }
+  decodedImages.add(img);
+}
+function isImageReady(img) {
+  return !img.decode || img.complete && decodedImages.has(img);
+}
 class HTMLFrameSeqElement extends HTMLElement {
-  static observedAttributes = ["autoplay", "data-sorting", "firstframe", "fps", "height", "loop", "pingpong", "preload", "reverse", "src", "width"];
+  static observedAttributes = ["autoplay", "buffer", "data-sorting", "firstframe", "fps", "height", "loop", "pingpong", "preload", "reverse", "src", "width"];
   #slot;
   #currentFrame = 1;
   /** @type {PlaybackState} */
@@ -54,6 +74,10 @@ class HTMLFrameSeqElement extends HTMLElement {
   #initialised = false;
   #loaded = false;
   #preloading = null;
+  // Whether playback is being held until the upcoming frames are ready.
+  #buffering = false;
+  // Images of the upcoming frames, which have been sent for decoding.
+  #bufferedImages = /* @__PURE__ */ new Set();
   // The last filename sort, reused until the frames or their filenames change.
   #sortedFrames = [];
   #sortedFrom = [];
@@ -109,6 +133,19 @@ class HTMLFrameSeqElement extends HTMLElement {
   }
   set fps(value) {
     this.setAttribute("fps", value);
+  }
+  /**
+   * The number of upcoming frames to decode during playback. Zero turns buffering
+   * off. Falls back to the default when the attribute is missing or invalid.
+   * @type {number}
+   */
+  get buffer() {
+    const value = this.getAttribute("buffer")?.trim();
+    const buffer = value ? Number(value) : NaN;
+    return Number.isFinite(buffer) && buffer >= 0 ? Math.floor(buffer) : DEFAULT_BUFFER;
+  }
+  set buffer(value) {
+    this.setAttribute("buffer", value);
   }
   /**
    * Running time in seconds at the current fps (read-only). With 'pingpong' this
@@ -182,6 +219,10 @@ class HTMLFrameSeqElement extends HTMLElement {
   get loaded() {
     return this.#loaded;
   }
+  /** Whether playback is waiting for upcoming frames to load (read-only). */
+  get buffering() {
+    return this.#buffering;
+  }
   /** @type {PlaybackState} */
   get state() {
     return this.#state;
@@ -210,6 +251,7 @@ class HTMLFrameSeqElement extends HTMLElement {
    */
   pause() {
     this.#stopPlayback();
+    this.#buffering = false;
     this.#setState("paused");
   }
   /**
@@ -224,6 +266,7 @@ class HTMLFrameSeqElement extends HTMLElement {
    */
   stop() {
     this.#stopPlayback();
+    this.#buffering = false;
     this.#returning = false;
     this.#seek(this.#startFrame);
     this.#setState("stopped");
@@ -289,6 +332,10 @@ class HTMLFrameSeqElement extends HTMLElement {
       if (this.playing) {
         this.#startPlayback();
       }
+    } else if (name === "buffer") {
+      if (newValue?.trim() && !(Number.isFinite(Number(newValue)) && Number(newValue) >= 0)) {
+        console.warn(`frame-seq: invalid buffer "${newValue}". Using ${DEFAULT_BUFFER}.`);
+      }
     } else if (name === "pingpong") {
       this.#returning = false;
     } else if (name === "data-sorting") {
@@ -345,10 +392,6 @@ class HTMLFrameSeqElement extends HTMLElement {
   }
   get #startFrame() {
     return this.reverse ? this.totalFrames : 1;
-  }
-  /** The direction of travel: 1 is forwards, -1 is backwards. */
-  get #step() {
-    return this.reverse !== this.#returning ? -1 : 1;
   }
   #start() {
     if (this.autoplay) {
@@ -424,19 +467,57 @@ class HTMLFrameSeqElement extends HTMLElement {
       let srcFrames;
       do {
         srcFrames = this.#srcFrames;
-        const images = this.#frames.flatMap((frame) => frame instanceof HTMLImageElement ? [frame] : [...frame.querySelectorAll("img")]);
-        await Promise.allSettled(images.map((img) => img.decode()));
+        await Promise.all(this.#frames.flatMap(getFrameImages).map(decodeImage));
       } while (srcFrames !== this.#srcFrames);
       this.#loaded = true;
       this.dispatchEvent(new Event("loaded"));
     })();
     return this.#preloading;
   }
+  /**
+   * The images of the upcoming frames, in the order playback will reach them.
+   * @param {number} count How many frames to look ahead.
+   * @returns {HTMLImageElement[]}
+   */
+  #getUpcomingImages(count) {
+    const frames = this.#frames;
+    const upcoming = /* @__PURE__ */ new Set();
+    let position = { frame: this.#currentFrame, returning: this.#returning };
+    for (let i = Math.min(count, frames.length * 2); i > 0; i--) {
+      position = this.#getNextPosition(position);
+      if (!position) {
+        break;
+      }
+      upcoming.add(frames[position.frame - 1]);
+    }
+    return [...upcoming].flatMap(getFrameImages);
+  }
+  /** Start decoding any upcoming images that are not already in the buffer. */
+  #fillBuffer() {
+    const images = new Set(this.#getUpcomingImages(this.buffer));
+    for (const img of images) {
+      if (!this.#bufferedImages.has(img)) {
+        decodeImage(img);
+      }
+    }
+    this.#bufferedImages = images;
+  }
+  /**
+   * Whether playback must wait. It only starts waiting if the very next frame isn't
+   * ready, but then refills the whole buffer rather than stuttering on frame by frame.
+   * @returns {boolean}
+   */
+  #needsToWait() {
+    this.#fillBuffer();
+    const count = this.#buffering ? this.buffer : Math.min(1, this.buffer);
+    return !this.#getUpcomingImages(count).every(isImageReady);
+  }
   #startPlayback() {
     this.#stopPlayback();
     this.#lastFrameTime = performance.now();
     this.#elapsed = 0;
     this.#playbackRequest = requestAnimationFrame(this.#onAnimationFrame);
+    this.#fillBuffer();
   }
   #stopPlayback() {
     if (this.#playbackRequest !== null) {
@@ -460,38 +541,67 @@ class HTMLFrameSeqElement extends HTMLElement {
     this.#elapsed += delta;
     const frameBefore = this.#currentFrame;
     while (this.#elapsed >= interval && this.#playbackRequest !== null) {
+      if (this.#needsToWait() !== this.#buffering) {
+        this.#buffering = !this.#buffering;
+        this.#emit(this.#buffering ? PlaybackEvent.BUFFERING : PlaybackEvent.BUFFERED);
+        continue;
+      }
+      if (this.#buffering) {
+        this.#elapsed = interval;
+        break;
+      }
       this.#elapsed -= interval;
       this.#tick();
     }
     if (this.#currentFrame !== frameBefore) {
       this.#render();
+      if (this.#playbackRequest !== null) {
+        this.#fillBuffer();
+      }
     }
   };
+  /**
+   * Where playback goes after a given position, allowing for direction, looping and
+   * turning around.
+   * @param {{ frame: number, returning: boolean }} position
+   * @returns {{ frame: number, returning: boolean, looped: boolean } | null}
+   *     Null at the end of the sequence.
+   */
+  #getNextPosition({ frame, returning }) {
+    const total = this.totalFrames;
+    const step = this.reverse !== returning ? -1 : 1;
+    let next = frame + step;
+    let looped = false;
+    if (next < 1 || next > total) {
+      if (this.pingpong && total > 1 && (this.loop || !returning)) {
+        looped = returning;
+        returning = !returning;
+        next = frame - step;
+      } else if (this.loop) {
+        next = step > 0 ? 1 : total;
+        looped = total > 0;
+      } else {
+        return null;
+      }
+    }
+    if (returning && this.loop && next === this.#startFrame) {
+      returning = false;
+      looped = true;
+    }
+    return { frame: next, returning, looped };
+  }
   /** Advance one step in the playback direction, handling the end of the sequence. */
   #tick() {
-    const step = this.#step;
-    const next = this.#currentFrame + step;
-    let looped = false;
-    if (next >= 1 && next <= this.totalFrames) {
-      this.#seek(next);
-    } else if (this.pingpong && this.totalFrames > 1 && (this.loop || !this.#returning)) {
-      looped = this.#returning;
-      this.#returning = !this.#returning;
-      this.#seek(this.#currentFrame - step);
-    } else if (this.loop) {
-      this.#seek(step > 0 ? 1 : this.totalFrames);
-      looped = this.totalFrames > 0;
-    } else {
+    const next = this.#getNextPosition({ frame: this.#currentFrame, returning: this.#returning });
+    if (!next) {
       this.#returning = false;
       this.pause();
       this.#emit(PlaybackEvent.ENDED);
       return;
     }
-    if (this.#returning && this.loop && this.#currentFrame === this.#startFrame) {
-      this.#returning = false;
-      looped = true;
-    }
-    if (looped) {
+    this.#returning = next.returning;
+    this.#seek(next.frame);
+    if (next.looped) {
       this.#emit(PlaybackEvent.LOOP);
     }
   }
