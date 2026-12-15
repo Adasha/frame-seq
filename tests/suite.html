@@ -42,6 +42,14 @@
                 <input type="checkbox" id="loop-check"><label for="loop-check">Loop</label>
                 <input type="checkbox" id="reverse-check"><label for="reverse-check">Reverse</label>
                 <input type="checkbox" id="pingpong-check"><label for="pingpong-check">Ping-pong</label>
+                <br>
+                <label for="sorting-select">Sorting:</label>
+                <select id="sorting-select">
+                    <option>default</option>
+                    <option>frame</option>
+                    <option>reverse</option>
+                </select>
+                <button id="shuffle-button">Shuffle HTML order</button>
             </aside>
         </div>
         <script src="../dist/HTMLFrameSeqElement.js"></script>
@@ -144,6 +152,16 @@
                 //anim.reverse = reverseCheck.checked;
                 if(reverseCheck.checked) anim.setAttribute('reverse', '');
                 else anim.removeAttribute('reverse');
+            });
+            document.getElementById('sorting-select').addEventListener('change', event => {
+                anim.dataset.sorting = event.target.value;
+            });
+            document.getElementById('shuffle-button').addEventListener('click', () => {
+                const frames = [...anim.children];
+                while(frames.length)
+                {
+                    anim.append(...frames.splice(Math.floor(Math.random() * frames.length), 1));
+                }
             });
             pingpongCheck.addEventListener('change', () => {
                 anim.pingpong = pingpongCheck.checked;

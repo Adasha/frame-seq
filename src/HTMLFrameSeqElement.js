@@ -30,6 +30,24 @@ const DEFAULT_FPS = 15;
 // resumes with a single step rather than jumping ahead to catch up.
 const MAX_FRAME_GAP_MS = 250;
 
+/** @typedef {'default' | 'frame' | 'reverse'} FrameSorting */
+
+const SORTINGS = ['default', 'frame', 'reverse'];
+// Compares digits within names by value, so frame2 comes before frame10.
+const FILENAME_ORDER = new Intl.Collator('en', { numeric: true });
+
+/**
+ * The image filename that places a frame in a numbered sequence.
+ * @param {Element} frame An image, or an element containing one.
+ * @returns {string} Empty if there is no filename to sort by.
+ */
+function getFrameFilename(frame)
+{
+    const img = frame instanceof HTMLImageElement ? frame : frame.querySelector('img');
+    const src = img?.getAttribute('src')?.trim() ?? '';
+    return /^(data|blob):/i.test(src) ? '' : src.split(/[?#]/)[0].split('/').pop();
+}
+
 
 
 /**
@@ -51,7 +69,7 @@ const MAX_FRAME_GAP_MS = 250;
  */
 class HTMLFrameSeqElement extends HTMLElement
 {
-    static observedAttributes = ['autoplay', 'firstframe', 'fps', 'height', 'loop', 'pingpong', 'preload', 'reverse', 'src', 'width'];
+    static observedAttributes = ['autoplay', 'data-sorting', 'firstframe', 'fps', 'height', 'loop', 'pingpong', 'preload', 'reverse', 'src', 'width'];
 
     #slot;
     #currentFrame = 1;
@@ -66,6 +84,9 @@ class HTMLFrameSeqElement extends HTMLElement
     #initialised = false;
     #loaded = false;
     #preloading = null;
+    // The last filename sort, reused until the frames or their filenames change.
+    #sortedFrames = [];
+    #sortedFrom = [];
 
 
 
@@ -118,7 +139,7 @@ class HTMLFrameSeqElement extends HTMLElement
      */
     get totalFrames()
     {
-        return this.#frames.length;
+        return this.#slot.assignedElements().length;
     }
 
     /**
@@ -394,6 +415,17 @@ class HTMLFrameSeqElement extends HTMLElement
         {
             this.#returning = false;
         }
+        else if(name === 'data-sorting')
+        {
+            if(newValue !== null && !SORTINGS.includes(newValue.toLowerCase()))
+            {
+                console.warn(`frame-seq: unknown data-sorting "${newValue}". Using "default".`);
+            }
+            if(this.#initialised)
+            {
+                this.#requestRender();
+            }
+        }
         // 'preload' and 'autoplay' are applied on connection; the rest are read on demand.
         this.#emitStateChanged();
     }
@@ -402,10 +434,48 @@ class HTMLFrameSeqElement extends HTMLElement
 
     // INTERNALS
 
-    /** @type {Element[]} */
+    /**
+     * The frames in playback order.
+     * @type {Element[]}
+     */
     get #frames()
     {
-        return this.#slot.assignedElements();
+        const frames = this.#slot.assignedElements();
+        switch(this.#sorting)
+        {
+            case 'frame': return this.#sortByFilename(frames);
+            case 'reverse': return frames.reverse();
+            default: return frames;
+        }
+    }
+
+    /** @type {FrameSorting} */
+    get #sorting()
+    {
+        const sorting = this.getAttribute('data-sorting')?.toLowerCase();
+        return SORTINGS.includes(sorting) ? sorting : 'default';
+    }
+
+    /**
+     * Order frames by the numbers in their image filenames. Frames without a filename
+     * go last, and ties keep their child order.
+     * @param {Element[]} frames
+     * @returns {Element[]}
+     */
+    #sortByFilename(frames)
+    {
+        const entries = frames.map(frame => ({ frame, name: getFrameFilename(frame) }));
+        const unchanged = entries.length === this.#sortedFrom.length
+            && entries.every(({ frame, name }, i) =>
+                frame === this.#sortedFrom[i].frame && name === this.#sortedFrom[i].name);
+        if(!unchanged)
+        {
+            this.#sortedFrom = entries;
+            this.#sortedFrames = [...entries]
+                .sort((a, b) => !a.name - !b.name || FILENAME_ORDER.compare(a.name, b.name))
+                .map(({ frame }) => frame);
+        }
+        return this.#sortedFrames;
     }
 
     get #startFrame()
