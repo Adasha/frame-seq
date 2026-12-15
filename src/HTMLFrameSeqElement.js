@@ -36,6 +36,38 @@ const SORTINGS = ['default', 'frame', 'reverse'];
 // Compares digits within names by value, so frame2 comes before frame10.
 const FILENAME_ORDER = new Intl.Collator('en', { numeric: true });
 
+// Guards against a mistyped range creating enough images to freeze the page.
+const MAX_SRC_FRAMES = 10000;
+
+/**
+ * Expand a pattern such as `walk[0001-0008].png` into one URL per frame.
+ * Numbers are zero-padded if either end of the range is, and may count down.
+ * @param {string} pattern
+ * @returns {string[] | null} Null unless the pattern has exactly one usable range.
+ */
+function expandSrc(pattern)
+{
+    const ranges = [...pattern.matchAll(/\[(\d+)-(\d+)\]/g)];
+    if(ranges.length !== 1)
+    {
+        return null;
+    }
+    const [range, first, last] = ranges[0];
+    const start = Number(first);
+    const count = Math.abs(Number(last) - start) + 1;
+    if(count > MAX_SRC_FRAMES)
+    {
+        return null;
+    }
+    const before = pattern.slice(0, ranges[0].index);
+    const after = pattern.slice(ranges[0].index + range.length);
+    const padded = [first, last].some(end => end.length > 1 && end.startsWith('0'));
+    const digits = padded ? Math.max(first.length, last.length) : 0;
+    const step = Number(last) < start ? -1 : 1;
+    return Array.from({ length: count }, (_, i) =>
+        before + String(start + i * step).padStart(digits, '0') + after);
+}
+
 /**
  * The image filename that places a frame in a numbered sequence.
  * @param {Element} frame An image, or an element containing one.
@@ -51,9 +83,10 @@ function getFrameFilename(frame)
 
 
 /**
- * Flipbook-style playback of its child elements, one child per frame.
+ * Flipbook-style playback of its child elements, one child per frame, or of a
+ * numbered image sequence given by the `src` attribute.
  *
- * Frames stay in the light DOM and are projected through a slot, so they can be
+ * Child frames stay in the light DOM and are projected through a slot, so they can be
  * styled from the page and added or removed at any time.
  *
  * @author Adam Shailer <adasha76@outlook.com>
@@ -87,6 +120,8 @@ class HTMLFrameSeqElement extends HTMLElement
     // The last filename sort, reused until the frames or their filenames change.
     #sortedFrames = [];
     #sortedFrom = [];
+    // Images created from the 'src' pattern, or null to use the child elements.
+    #srcFrames = null;
 
 
 
@@ -139,7 +174,7 @@ class HTMLFrameSeqElement extends HTMLElement
      */
     get totalFrames()
     {
-        return this.#slot.assignedElements().length;
+        return this.#unsortedFrames.length;
     }
 
     /**
@@ -173,6 +208,21 @@ class HTMLFrameSeqElement extends HTMLElement
         // The turning frame is shown once; when looping, so is the starting frame.
         const steps = this.pingpong ? Math.max(total, total * 2 - (this.loop ? 2 : 1)) : total;
         return steps / this.fps;
+    }
+
+    /**
+     * The pattern for a numbered image sequence, e.g. `walk[0001-0008].png`.
+     * While it is valid, its images are used instead of the child elements.
+     * @type {string | null}
+     */
+    get src()
+    {
+        return this.getAttribute('src');
+    }
+
+    set src(value)
+    {
+        this.setAttribute('src', value);
     }
 
     get autoplay()
@@ -426,6 +476,10 @@ class HTMLFrameSeqElement extends HTMLElement
                 this.#requestRender();
             }
         }
+        else if(name === 'src' && newValue !== oldValue)
+        {
+            this.#applySrc(newValue);
+        }
         // 'preload' and 'autoplay' are applied on connection; the rest are read on demand.
         this.#emitStateChanged();
     }
@@ -440,13 +494,19 @@ class HTMLFrameSeqElement extends HTMLElement
      */
     get #frames()
     {
-        const frames = this.#slot.assignedElements();
+        const frames = this.#unsortedFrames;
         switch(this.#sorting)
         {
             case 'frame': return this.#sortByFilename(frames);
             case 'reverse': return frames.reverse();
             default: return frames;
         }
+    }
+
+    /** @type {Element[]} A new array, safe to reorder. */
+    get #unsortedFrames()
+    {
+        return this.#srcFrames ? [...this.#srcFrames] : this.#slot.assignedElements();
     }
 
     /** @type {FrameSorting} */
@@ -532,6 +592,45 @@ class HTMLFrameSeqElement extends HTMLElement
         this.#emit(PlaybackEvent.STATE_CHANGED);
     }
 
+    /**
+     * Replace the generated images with those for a new 'src' pattern.
+     * @param {string | null} src
+     */
+    #applySrc(src)
+    {
+        const urls = src ? expandSrc(src) : null;
+        if(src && !urls)
+        {
+            console.warn(`frame-seq: src "${src}" needs one number range of up to ${MAX_SRC_FRAMES} frames, e.g. "walk[0001-0008].png". Using child elements.`);
+        }
+
+        this.#srcFrames?.forEach(img => img.remove());
+        this.#srcFrames = urls?.map(url => {
+            const img = document.createElement('img');
+            img.alt = '';
+            img.part = 'frame';
+            img.style.display = 'none';
+            img.src = url;
+            return img;
+        }) ?? null;
+        this.#slot.style.display = urls ? 'none' : '';
+        this.shadowRoot.append(...this.#srcFrames ?? []);
+
+        if(this.#loaded)
+        {
+            this.#loaded = false;
+            this.#preloading = null;
+            if(this.preload)
+            {
+                this.#preloadFrames();
+            }
+        }
+        if(this.#initialised)
+        {
+            this.#onFramesChanged();
+        }
+    }
+
     #onFramesChanged()
     {
         this.#seek(this.#currentFrame);
@@ -546,9 +645,15 @@ class HTMLFrameSeqElement extends HTMLElement
     #preloadFrames()
     {
         this.#preloading ??= (async () => {
-            const images = this.#frames.flatMap(frame =>
-                frame instanceof HTMLImageElement ? [frame] : [...frame.querySelectorAll('img')]);
-            await Promise.allSettled(images.map(img => img.decode()));
+            let srcFrames;
+            do
+            {
+                srcFrames = this.#srcFrames;
+                const images = this.#frames.flatMap(frame =>
+                    frame instanceof HTMLImageElement ? [frame] : [...frame.querySelectorAll('img')]);
+                await Promise.allSettled(images.map(img => img.decode()));
+            }
+            while(srcFrames !== this.#srcFrames); // 'src' changed meanwhile: load the new images too.
             this.#loaded = true;
             this.dispatchEvent(new Event('loaded'));
         })();

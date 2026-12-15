@@ -15,6 +15,25 @@ const DEFAULT_FPS = 15;
 const MAX_FRAME_GAP_MS = 250;
 const SORTINGS = ["default", "frame", "reverse"];
 const FILENAME_ORDER = new Intl.Collator("en", { numeric: true });
+const MAX_SRC_FRAMES = 1e4;
+function expandSrc(pattern) {
+  const ranges = [...pattern.matchAll(/\[(\d+)-(\d+)\]/g)];
+  if (ranges.length !== 1) {
+    return null;
+  }
+  const [range, first, last] = ranges[0];
+  const start = Number(first);
+  const count = Math.abs(Number(last) - start) + 1;
+  if (count > MAX_SRC_FRAMES) {
+    return null;
+  }
+  const before = pattern.slice(0, ranges[0].index);
+  const after = pattern.slice(ranges[0].index + range.length);
+  const padded = [first, last].some((end) => end.length > 1 && end.startsWith("0"));
+  const digits = padded ? Math.max(first.length, last.length) : 0;
+  const step = Number(last) < start ? -1 : 1;
+  return Array.from({ length: count }, (_, i) => before + String(start + i * step).padStart(digits, "0") + after);
+}
 function getFrameFilename(frame) {
   const img = frame instanceof HTMLImageElement ? frame : frame.querySelector("img");
   const src = img?.getAttribute("src")?.trim() ?? "";
@@ -38,6 +57,8 @@ class HTMLFrameSeqElement extends HTMLElement {
   // The last filename sort, reused until the frames or their filenames change.
   #sortedFrames = [];
   #sortedFrom = [];
+  // Images created from the 'src' pattern, or null to use the child elements.
+  #srcFrames = null;
   constructor() {
     super();
     const shadow = this.attachShadow({ mode: "open" });
@@ -72,7 +93,7 @@ class HTMLFrameSeqElement extends HTMLElement {
    * @type {number}
    */
   get totalFrames() {
-    return this.#slot.assignedElements().length;
+    return this.#unsortedFrames.length;
   }
   /**
    * Playback speed in frames per second. Falls back to the default when the
@@ -98,6 +119,17 @@ class HTMLFrameSeqElement extends HTMLElement {
     const total = this.totalFrames;
     const steps = this.pingpong ? Math.max(total, total * 2 - (this.loop ? 2 : 1)) : total;
     return steps / this.fps;
+  }
+  /**
+   * The pattern for a numbered image sequence, e.g. `walk[0001-0008].png`.
+   * While it is valid, its images are used instead of the child elements.
+   * @type {string | null}
+   */
+  get src() {
+    return this.getAttribute("src");
+  }
+  set src(value) {
+    this.setAttribute("src", value);
   }
   get autoplay() {
     return this.hasAttribute("autoplay");
@@ -266,6 +298,8 @@ class HTMLFrameSeqElement extends HTMLElement {
       if (this.#initialised) {
         this.#requestRender();
       }
+    } else if (name === "src" && newValue !== oldValue) {
+      this.#applySrc(newValue);
     }
     this.#emitStateChanged();
   }
@@ -275,7 +309,7 @@ class HTMLFrameSeqElement extends HTMLElement {
    * @type {Element[]}
    */
   get #frames() {
-    const frames = this.#slot.assignedElements();
+    const frames = this.#unsortedFrames;
     switch (this.#sorting) {
       case "frame":
         return this.#sortByFilename(frames);
@@ -284,6 +318,10 @@ class HTMLFrameSeqElement extends HTMLElement {
       default:
         return frames;
     }
+  }
+  /** @type {Element[]} A new array, safe to reorder. */
+  get #unsortedFrames() {
+    return this.#srcFrames ? [...this.#srcFrames] : this.#slot.assignedElements();
   }
   /** @type {FrameSorting} */
   get #sorting() {
@@ -341,6 +379,37 @@ class HTMLFrameSeqElement extends HTMLElement {
   #emitStateChanged() {
     this.#emit(PlaybackEvent.STATE_CHANGED);
   }
+  /**
+   * Replace the generated images with those for a new 'src' pattern.
+   * @param {string | null} src
+   */
+  #applySrc(src) {
+    const urls = src ? expandSrc(src) : null;
+    if (src && !urls) {
+      console.warn(`frame-seq: src "${src}" needs one number range of up to ${MAX_SRC_FRAMES} frames, e.g. "walk[0001-0008].png". Using child elements.`);
+    }
+    this.#srcFrames?.forEach((img) => img.remove());
+    this.#srcFrames = urls?.map((url) => {
+      const img = document.createElement("img");
+      img.alt = "";
+      img.part = "frame";
+      img.style.display = "none";
+      img.src = url;
+      return img;
+    }) ?? null;
+    this.#slot.style.display = urls ? "none" : "";
+    this.shadowRoot.append(...this.#srcFrames ?? []);
+    if (this.#loaded) {
+      this.#loaded = false;
+      this.#preloading = null;
+      if (this.preload) {
+        this.#preloadFrames();
+      }
+    }
+    if (this.#initialised) {
+      this.#onFramesChanged();
+    }
+  }
   #onFramesChanged() {
     this.#seek(this.#currentFrame);
     this.#render();
@@ -352,8 +421,12 @@ class HTMLFrameSeqElement extends HTMLElement {
    */
   #preloadFrames() {
     this.#preloading ??= (async () => {
-      const images = this.#frames.flatMap((frame) => frame instanceof HTMLImageElement ? [frame] : [...frame.querySelectorAll("img")]);
-      await Promise.allSettled(images.map((img) => img.decode()));
+      let srcFrames;
+      do {
+        srcFrames = this.#srcFrames;
+        const images = this.#frames.flatMap((frame) => frame instanceof HTMLImageElement ? [frame] : [...frame.querySelectorAll("img")]);
+        await Promise.allSettled(images.map((img) => img.decode()));
+      } while (srcFrames !== this.#srcFrames);
       this.#loaded = true;
       this.dispatchEvent(new Event("loaded"));
     })();

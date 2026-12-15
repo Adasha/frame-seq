@@ -460,6 +460,119 @@ describe('<frame-seq>', () => {
         });
     });
 
+    describe('src', () => {
+        function mountSrc(src, attrs = '', children = '')
+        {
+            document.body.innerHTML = `<frame-seq src="${src}" ${attrs}>${children}</frame-seq>`;
+            return document.querySelector('frame-seq');
+        }
+
+        const images = el => [...el.shadowRoot.querySelectorAll('img')];
+        const urls = el => images(el).map(img => img.getAttribute('src'));
+        const visible = el => images(el).filter(img => img.style.display !== 'none').map(img => img.getAttribute('src'));
+
+        it.each([
+            ['a/f[0001-0003].png', ['a/f0001.png', 'a/f0002.png', 'a/f0003.png']],
+            ['f[9-11].png?v=1', ['f9.png?v=1', 'f10.png?v=1', 'f11.png?v=1']],
+            ['f[09-10].png', ['f09.png', 'f10.png']],
+            ['f[0-1].png', ['f0.png', 'f1.png']],
+            ['f[10-9].png', ['f10.png', 'f9.png']],
+            ['f[10-09].png', ['f10.png', 'f09.png']],
+            ['f[5-5].png', ['f5.png']],
+            ['http://[::1]/f[1-2].png', ['http://[::1]/f1.png', 'http://[::1]/f2.png']]
+        ])('expands %s', (src, expected) => {
+            const el = mountSrc(src);
+            expect(urls(el)).toEqual(expected);
+            expect(el.totalFrames).toBe(expected.length);
+        });
+
+        it('shows one frame at a time, starting as soon as it is connected', async () => {
+            const el = mountSrc('f[1-3].png');
+            expect(visible(el)).toEqual(['f1.png']);
+            el.currentFrame = 3;
+            await nextFrame();
+            expect(visible(el)).toEqual(['f3.png']);
+        });
+
+        it('plays', () => {
+            vi.useFakeTimers();
+            const el = mountSrc('f[1-3].png', 'fps="10" autoplay');
+            vi.advanceTimersByTime(120);
+            expect(visible(el)).toEqual(['f2.png']);
+            el.stop();
+        });
+
+        it('replaces the child elements until it is removed', () => {
+            const el = mountSrc('f[1-3].png', '', '<span>a</span><span>b</span>');
+            const slot = el.shadowRoot.querySelector('slot');
+            expect(el.totalFrames).toBe(3);
+            expect(slot.style.display).toBe('none');
+            el.currentFrame = 3;
+            el.removeAttribute('src');
+            expect(images(el)).toEqual([]);
+            expect(slot.style.display).toBe('');
+            expect(el.totalFrames).toBe(2);
+            expect(el.currentFrame).toBe(2);
+            expect([...el.children].map(child => child.style.display)).toEqual(['none', '']);
+        });
+
+        it('swaps the images when changed, keeping the playhead in range', () => {
+            const el = mountSrc('f[1-5].png');
+            el.currentFrame = 4;
+            el.src = 'g[1-2].png';
+            expect(urls(el)).toEqual(['g1.png', 'g2.png']);
+            expect(el.currentFrame).toBe(2);
+            expect(visible(el)).toEqual(['g2.png']);
+        });
+
+        it.each(['f.png', 'f[a-b].png', 'f[1-2]_[1-2].png', 'f[1-10001].png'])('warns about %s and uses the children', src => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const el = mountSrc(src, '', '<span>a</span>');
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(images(el)).toEqual([]);
+            expect(el.totalFrames).toBe(1);
+            warn.mockRestore();
+        });
+
+        it('works with data-sorting', async () => {
+            const el = mountSrc('f[1-3].png', 'data-sorting="reverse"');
+            expect(visible(el)).toEqual(['f3.png']);
+            el.dataset.sorting = 'default';
+            await nextFrame();
+            expect(visible(el)).toEqual(['f1.png']);
+        });
+
+        it('preloads its images, including after a change', async () => {
+            const decoded = [];
+            HTMLImageElement.prototype.decode = function()
+            {
+                decoded.push(this.getAttribute('src'));
+                return Promise.resolve();
+            };
+            try
+            {
+                const el = mountSrc('f[1-2].png', 'preload');
+                const loaded = vi.fn();
+                el.addEventListener('loaded', loaded);
+                el.src = 'g[1-2].png'; // before the first set has finished
+                expect(el.loaded).toBe(false);
+                await vi.waitFor(() => expect(el.loaded).toBe(true));
+                expect(decoded).toEqual(['f1.png', 'f2.png', 'g1.png', 'g2.png']);
+                expect(loaded).toHaveBeenCalledTimes(1);
+
+                el.src = 'h[1-1].png';
+                expect(el.loaded).toBe(false);
+                await vi.waitFor(() => expect(el.loaded).toBe(true));
+                expect(decoded.at(-1)).toBe('h1.png');
+                expect(loaded).toHaveBeenCalledTimes(2);
+            }
+            finally
+            {
+                delete HTMLImageElement.prototype.decode;
+            }
+        });
+    });
+
     it('computes duration from fps', () => {
         const el = mount('fps="5"', 10);
         expect(el.duration).toBe(2);
