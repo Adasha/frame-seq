@@ -262,6 +262,119 @@ describe('<frame-seq>', () => {
         });
     });
 
+    describe('events', () => {
+        const TYPES = ['play', 'pause', 'stop', 'loop', 'ended'];
+
+        /** Log each playback event with the frame it fired on. */
+        function log(el)
+        {
+            const events = [];
+            TYPES.forEach(type => el.addEventListener(type, () => events.push(`${type}@${el.currentFrame}`)));
+            return events;
+        }
+
+        beforeEach(() => {
+            vi.useFakeTimers();
+        });
+
+        it('fires play, pause and stop when the state changes', () => {
+            const el = mount();
+            const events = log(el);
+            el.play();
+            el.pause();
+            el.resume();
+            el.stop();
+            expect(events).toEqual(['play@1', 'pause@1', 'play@1', 'stop@1']);
+        });
+
+        it('does not repeat an event when the state stays the same', () => {
+            const el = mount();
+            const events = log(el);
+            el.stop();
+            el.play();
+            el.play();
+            el.pause();
+            el.pause();
+            el.fps = 20;
+            expect(events).toEqual(['play@1', 'pause@1']);
+        });
+
+        it('fires pause then ended at the end', () => {
+            const el = mount('fps="10"', 3);
+            const events = log(el);
+            el.play();
+            vi.advanceTimersByTime(1000);
+            expect(events).toEqual(['play@1', 'pause@3', 'ended@3']);
+        });
+
+        it('fires loop on each wrap, in either direction', () => {
+            const el = mount('fps="10" loop', 3);
+            const events = log(el);
+            el.play();
+            vi.advanceTimersByTime(620);
+            expect(events).toEqual(['play@1', 'loop@1', 'loop@1']);
+            el.stop();
+            events.length = 0;
+            el.reverse = true;
+            el.play();
+            vi.advanceTimersByTime(320);
+            expect(events).toEqual(['play@3', 'loop@3']);
+        });
+
+        it('fires ended once after a pingpong round trip', () => {
+            const el = mount('fps="10" pingpong', 3);
+            const events = log(el);
+            el.play();
+            vi.advanceTimersByTime(1000);
+            expect(events).toEqual(['play@1', 'pause@1', 'ended@1']);
+        });
+
+        it.each([2, 3])('fires loop as a looping pingpong of %i frames gets back to its start', frames => {
+            const el = mount('fps="10" pingpong loop', frames);
+            const events = log(el);
+            el.play();
+            const cycle = (frames * 2 - 2) * 100;
+            vi.advanceTimersByTime(cycle - 50);
+            expect(events).toEqual(['play@1']);
+            vi.advanceTimersByTime(70);
+            expect(events).toEqual(['play@1', 'loop@1']);
+            vi.advanceTimersByTime(cycle);
+            expect(events).toEqual(['play@1', 'loop@1', 'loop@1']);
+        });
+
+        it('does not fire loop with no frames', () => {
+            const el = mount('fps="10" loop', 0);
+            const events = log(el);
+            el.play();
+            vi.advanceTimersByTime(500);
+            expect(events).toEqual(['play@1']);
+        });
+
+        it('can be replayed from an ended listener at the normal speed', () => {
+            const el = mount('fps="10"', 3);
+            el.addEventListener('ended', () => el.play(), { once: true });
+            el.play();
+            vi.advanceTimersByTime(320);
+            expect(el.currentFrame).toBe(1);
+            expect(el.playing).toBe(true);
+            expect(vi.getTimerCount()).toBe(1);
+            vi.advanceTimersByTime(110);
+            expect(el.currentFrame).toBe(2);
+        });
+
+        it('can be stopped or removed from a loop listener', () => {
+            for (const action of ['stop', 'remove'])
+            {
+                const el = mount('fps="10" loop', 3);
+                el.addEventListener('loop', () => el[action]());
+                el.play();
+                vi.advanceTimersByTime(1000);
+                expect(el.currentFrame).toBe(1);
+                expect(vi.getTimerCount()).toBe(0);
+            }
+        });
+    });
+
     it('computes duration from fps', () => {
         const el = mount('fps="5"', 10);
         expect(el.duration).toBe(2);

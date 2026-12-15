@@ -16,13 +16,12 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 * looping
 * pingpong playback
 * fps control
-* simple events
+* playback events
 
 ### TBD before v1 ([milestone](https://github.com/Adasha/frame-seq/milestone/1))
 - buffering ([#10](https://github.com/Adasha/frame-seq/issues/10))
 - folder-based image sequences ([#11](https://github.com/Adasha/frame-seq/issues/11))
 - size mismatch management ([#12](https://github.com/Adasha/frame-seq/issues/12))
-- finer-grained events ([#13](https://github.com/Adasha/frame-seq/issues/13))
 - `data-sorting` attribute for frame order: child order, numeric frame order, reversed ([#15](https://github.com/Adasha/frame-seq/issues/15))
 
 
@@ -101,9 +100,21 @@ These methods will almost certainly be thinned out in a future version.
 
 ### Events
 
-- `stateChanged` - When the playback state has changed or any attribute is modified.
+- `play` - When playback starts or resumes.
+- `pause` - When playback pauses, including when it reaches the end.
+- `stop` - When playback is stopped.
+- `loop` - Each time playback returns to its starting frame and begins again (only with `loop`).
+- `ended` - When playback reaches the end by itself, just after `pause`. Never fires with `loop`.
+- `stateChanged` - After `play()`, `pause()`, `resume()` or `stop()`, or when any attribute is modified.
 - `enterFrame` - At the beginning of each redraw.
 - `loaded` - When preloading has finished (only fires with `preload`).
+
+`play`, `pause` and `stop` only fire when the state actually changes, so calling `play()` during playback restarts it without another `play` event. Events don't bubble.
+
+```js
+const seq = document.querySelector('frame-seq');
+seq.addEventListener('ended', () => console.log('finished'));
+```
 
 
 

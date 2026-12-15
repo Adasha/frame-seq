@@ -1,9 +1,16 @@
 class PlaybackEvent extends Event {
-  static PLAYING = "playbackStarted";
-  static PAUSED = "playbackPaused";
-  static STOPPED = "playbackStopped";
+  static PLAY = "play";
+  static PAUSE = "pause";
+  static STOP = "stop";
+  static LOOP = "loop";
+  static ENDED = "ended";
   static STATE_CHANGED = "stateChanged";
 }
+const STATE_EVENTS = {
+  playing: PlaybackEvent.PLAY,
+  paused: PlaybackEvent.PAUSE,
+  stopped: PlaybackEvent.STOP
+};
 const DEFAULT_FPS = 15;
 const MAX_FRAME_GAP_MS = 250;
 class HTMLFrameSeqElement extends HTMLElement {
@@ -273,11 +280,18 @@ class HTMLFrameSeqElement extends HTMLElement {
     this.#requestRender();
   }
   #setState(state) {
+    const changed = state !== this.#state;
     this.#state = state;
+    if (changed) {
+      this.#emit(STATE_EVENTS[state]);
+    }
     this.#emitStateChanged();
   }
+  #emit(type) {
+    this.dispatchEvent(new PlaybackEvent(type));
+  }
   #emitStateChanged() {
-    this.dispatchEvent(new PlaybackEvent(PlaybackEvent.STATE_CHANGED));
+    this.#emit(PlaybackEvent.STATE_CHANGED);
   }
   #onFramesChanged() {
     this.#seek(this.#currentFrame);
@@ -315,7 +329,7 @@ class HTMLFrameSeqElement extends HTMLElement {
    * @param {DOMHighResTimeStamp} now
    */
   #onAnimationFrame = (now) => {
-    this.#playbackRequest = null;
+    this.#playbackRequest = requestAnimationFrame(this.#onAnimationFrame);
     const interval = 1e3 / this.fps;
     let delta = Math.max(0, now - this.#lastFrameTime);
     if (delta > Math.max(interval, MAX_FRAME_GAP_MS)) {
@@ -324,31 +338,40 @@ class HTMLFrameSeqElement extends HTMLElement {
     this.#lastFrameTime = now;
     this.#elapsed += delta;
     const frameBefore = this.#currentFrame;
-    while (this.#elapsed >= interval && this.playing) {
+    while (this.#elapsed >= interval && this.#playbackRequest !== null) {
       this.#elapsed -= interval;
       this.#tick();
     }
     if (this.#currentFrame !== frameBefore) {
       this.#render();
     }
-    if (this.playing) {
-      this.#playbackRequest = requestAnimationFrame(this.#onAnimationFrame);
-    }
   };
   /** Advance one step in the playback direction, handling the end of the sequence. */
   #tick() {
     const step = this.#step;
     const next = this.#currentFrame + step;
+    let looped = false;
     if (next >= 1 && next <= this.totalFrames) {
       this.#seek(next);
     } else if (this.pingpong && this.totalFrames > 1 && (this.loop || !this.#returning)) {
+      looped = this.#returning;
       this.#returning = !this.#returning;
       this.#seek(this.#currentFrame - step);
     } else if (this.loop) {
       this.#seek(step > 0 ? 1 : this.totalFrames);
+      looped = this.totalFrames > 0;
     } else {
       this.#returning = false;
       this.pause();
+      this.#emit(PlaybackEvent.ENDED);
+      return;
+    }
+    if (this.#returning && this.loop && this.#currentFrame === this.#startFrame) {
+      this.#returning = false;
+      looped = true;
+    }
+    if (looped) {
+      this.#emit(PlaybackEvent.LOOP);
     }
   }
   /** Coalesce redraws so several changes within one frame render once. */
