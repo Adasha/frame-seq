@@ -14,11 +14,11 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 * playback direction control
 * autoplay
 * looping
+* pingpong playback
 * fps control
 * simple events
 
 ### TBD before v1 ([milestone](https://github.com/Adasha/frame-seq/milestone/1))
-- pingpong playback ([#9](https://github.com/Adasha/frame-seq/issues/9))
 - buffering ([#10](https://github.com/Adasha/frame-seq/issues/10))
 - folder-based image sequences ([#11](https://github.com/Adasha/frame-seq/issues/11))
 - size mismatch management ([#12](https://github.com/Adasha/frame-seq/issues/12))
@@ -61,7 +61,7 @@ To use, embed JS file in `dist` and add the `<frame-seq>` element to your HTML. 
 - `fps` - Playback speed (frames-per-second). Default 15; invalid or non-positive values fall back to the default.
 - `autoplay` - Boolean: Begin playback as soon as element is rendered.
 - `reverse` - Boolean: Playback is in opposite direction.
-- `pingpong` - Boolean: Doesn't do anything yet.
+- `pingpong` - Boolean: Playback turns around at the end and returns to where it started. Plays there and back once, or continuously with `loop`. Combine with `reverse` to start from the last frame.
 - `loop` - Boolean: Playback automatically loops (regardless of direction).
 - `width` - Doesn't do anything yet.
 - `height` - Doesn't do anything yet.
@@ -75,7 +75,7 @@ All attributes are also expressed as properties. Additional properties are:
 
 - `currentFrame` - The current playhead position (starting at 1).
 - `totalFrames` - The total number of frames in the animation (read-only).
-- `duration` - The total running time of the animation, based on the current FPS (read-only).
+- `duration` - The total running time of the animation, based on the current FPS (read-only). With `pingpong` this covers the trip there and back.
 - `playing` - Boolean: Whether the animation is currently playing (read-only).
 - `paused` - Boolean: Whether the animation is currently paused (read-only).
 - `loaded` - Boolean: Whether preloading has finished (read-only). Always `false` unless `preload` is set.

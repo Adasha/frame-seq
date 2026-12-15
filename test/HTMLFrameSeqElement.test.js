@@ -1,4 +1,4 @@
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 beforeAll(async () => {
     await import('../src/HTMLFrameSeqElement.js');
@@ -161,6 +161,105 @@ describe('<frame-seq>', () => {
         vi.advanceTimersByTime(120);
         expect(el.currentFrame).toBe(2);
         el.stop();
+    });
+
+    describe('pingpong', () => {
+        // One entry per frame interval, starting with the frame shown on play().
+        function record(el, steps)
+        {
+            el.play();
+            return sample(el, steps);
+        }
+
+        function sample(el, steps)
+        {
+            const seen = [el.currentFrame];
+            vi.advanceTimersByTime(20); // sample just after each step
+            for (let i = 0; i < steps; i++)
+            {
+                vi.advanceTimersByTime(100);
+                seen.push(el.currentFrame);
+            }
+            return seen;
+        }
+
+        beforeEach(() => {
+            vi.useFakeTimers();
+        });
+
+        it('plays there and back once, then pauses', () => {
+            const el = mount('fps="10" pingpong', 3);
+            expect(record(el, 4)).toEqual([1, 2, 3, 2, 1]);
+            expect(el.playing).toBe(true);
+            vi.advanceTimersByTime(100);
+            expect(el.currentFrame).toBe(1);
+            expect(el.paused).toBe(true);
+        });
+
+        it('keeps bouncing when looping, without repeating the end frames', () => {
+            const el = mount('fps="10" pingpong loop', 3);
+            expect(record(el, 8)).toEqual([1, 2, 3, 2, 1, 2, 3, 2, 1]);
+            expect(el.playing).toBe(true);
+        });
+
+        it('starts from the last frame when reversed', () => {
+            const el = mount('fps="10" pingpong reverse', 3);
+            expect(record(el, 4)).toEqual([3, 2, 1, 2, 3]);
+            vi.advanceTimersByTime(100);
+            expect(el.paused).toBe(true);
+        });
+
+        it('keeps its direction through pause and resume', () => {
+            const el = mount('fps="10" pingpong', 4);
+            expect(record(el, 4)).toEqual([1, 2, 3, 4, 3]);
+            el.pause();
+            el.resume();
+            expect(sample(el, 2)).toEqual([3, 2, 1]);
+        });
+
+        it('sets off in the starting direction again after play() or stop()', () => {
+            const el = mount('fps="10" pingpong', 4);
+            record(el, 4);
+            expect(record(el, 2)).toEqual([1, 2, 3]);
+            vi.advanceTimersByTime(200);
+            el.stop();
+            el.resume();
+            expect(sample(el, 2)).toEqual([1, 2, 3]);
+        });
+
+        it('makes another trip when resumed after finishing', () => {
+            const el = mount('fps="10" pingpong', 3);
+            record(el, 5);
+            expect(el.paused).toBe(true);
+            el.resume();
+            expect(sample(el, 4)).toEqual([1, 2, 3, 2, 1]);
+        });
+
+        it('goes back to the normal direction when switched off on the way back', () => {
+            const el = mount('fps="10" pingpong', 4);
+            expect(record(el, 4)).toEqual([1, 2, 3, 4, 3]);
+            el.pingpong = false;
+            vi.advanceTimersByTime(100);
+            expect(el.currentFrame).toBe(4);
+        });
+
+        it('handles a single frame', () => {
+            const el = mount('fps="10" pingpong', 1);
+            record(el, 1);
+            expect(el.paused).toBe(true);
+            el.loop = true;
+            expect(record(el, 3)).toEqual([1, 1, 1, 1]);
+            expect(el.playing).toBe(true);
+        });
+
+        it('counts the return trip in the duration', () => {
+            const el = mount('fps="10" pingpong', 3);
+            expect(el.duration).toBe(0.5);
+            el.loop = true;
+            expect(el.duration).toBe(0.4);
+            expect(mount('fps="10" pingpong loop', 1).duration).toBe(0.1);
+            expect(mount('fps="10" pingpong', 0).duration).toBe(0);
+        });
     });
 
     it('computes duration from fps', () => {

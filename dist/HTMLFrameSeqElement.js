@@ -12,6 +12,8 @@ class HTMLFrameSeqElement extends HTMLElement {
   #currentFrame = 1;
   /** @type {PlaybackState} */
   #state = "stopped";
+  // Whether a pingpong trip has turned around and is heading back to its start.
+  #returning = false;
   #playbackRequest = null;
   #lastFrameTime = 0;
   #elapsed = 0;
@@ -71,11 +73,14 @@ class HTMLFrameSeqElement extends HTMLElement {
     this.setAttribute("fps", value);
   }
   /**
-   * Running time in seconds at the current fps (read-only).
+   * Running time in seconds at the current fps (read-only). With 'pingpong' this
+   * covers the trip there and back, or one full cycle if 'loop' is also set.
    * @type {number}
    */
   get duration() {
-    return this.totalFrames / this.fps;
+    const total = this.totalFrames;
+    const steps = this.pingpong ? Math.max(total, total * 2 - (this.loop ? 2 : 1)) : total;
+    return steps / this.fps;
   }
   get autoplay() {
     return this.hasAttribute("autoplay");
@@ -95,6 +100,11 @@ class HTMLFrameSeqElement extends HTMLElement {
   set reverse(value) {
     this.toggleAttribute("reverse", Boolean(value));
   }
+  /**
+   * Whether playback turns around at the end of the sequence and returns to its
+   * start. Plays there and back once, or continuously if 'loop' is set.
+   * @type {boolean}
+   */
   get pingpong() {
     return this.hasAttribute("pingpong");
   }
@@ -141,6 +151,7 @@ class HTMLFrameSeqElement extends HTMLElement {
    * Begin playback from the first frame, or the last frame if 'reverse' is set.
    */
   play() {
+    this.#returning = false;
     this.#seek(this.#startFrame);
     this.#startPlayback();
     this.#setState("playing");
@@ -164,6 +175,7 @@ class HTMLFrameSeqElement extends HTMLElement {
    */
   stop() {
     this.#stopPlayback();
+    this.#returning = false;
     this.#seek(this.#startFrame);
     this.#setState("stopped");
   }
@@ -228,6 +240,8 @@ class HTMLFrameSeqElement extends HTMLElement {
       if (this.playing) {
         this.#startPlayback();
       }
+    } else if (name === "pingpong") {
+      this.#returning = false;
     }
     this.#emitStateChanged();
   }
@@ -238,6 +252,10 @@ class HTMLFrameSeqElement extends HTMLElement {
   }
   get #startFrame() {
     return this.reverse ? this.totalFrames : 1;
+  }
+  /** The direction of travel: 1 is forwards, -1 is backwards. */
+  get #step() {
+    return this.reverse !== this.#returning ? -1 : 1;
   }
   #start() {
     if (this.autoplay) {
@@ -319,13 +337,17 @@ class HTMLFrameSeqElement extends HTMLElement {
   };
   /** Advance one step in the playback direction, handling the end of the sequence. */
   #tick() {
-    const step = this.reverse ? -1 : 1;
+    const step = this.#step;
     const next = this.#currentFrame + step;
     if (next >= 1 && next <= this.totalFrames) {
       this.#seek(next);
+    } else if (this.pingpong && this.totalFrames > 1 && (this.loop || !this.#returning)) {
+      this.#returning = !this.#returning;
+      this.#seek(this.#currentFrame - step);
     } else if (this.loop) {
       this.#seek(step > 0 ? 1 : this.totalFrames);
     } else {
+      this.#returning = false;
       this.pause();
     }
   }
