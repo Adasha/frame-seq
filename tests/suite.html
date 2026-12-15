@@ -104,7 +104,7 @@
             });
 
 
-            ['play', 'pause', 'stop', 'loop', 'ended'].forEach(type => {
+            ['play', 'pause', 'stop', 'loop', 'ended', 'buffering', 'buffered'].forEach(type => {
                 anim.addEventListener(type, () => console.log(type, anim.currentFrame));
             });
 
