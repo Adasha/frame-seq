@@ -22,6 +22,11 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 * buffering of upcoming frames
 * fitting frames of different sizes to one size
 
+### TBD before v1 ([milestone](https://github.com/Adasha/frame-seq/milestone/1))
+- improved test suite ([#25](https://github.com/Adasha/frame-seq/issues/25))
+- improved documentation ([#26](https://github.com/Adasha/frame-seq/issues/26))
+
+
 ### Post v1 ([milestone](https://github.com/Adasha/frame-seq/milestone/2))
 - onion skinning ([#14](https://github.com/Adasha/frame-seq/issues/14))
 - sprite sheets ([#16](https://github.com/Adasha/frame-seq/issues/16))
