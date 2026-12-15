@@ -11,6 +11,7 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 
 ### Current
 * playback of any nested elements in sequence
+* numbered image sequences from a filename pattern
 * playback direction control
 * autoplay
 * looping
@@ -21,7 +22,6 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 
 ### TBD before v1 ([milestone](https://github.com/Adasha/frame-seq/milestone/1))
 - buffering ([#10](https://github.com/Adasha/frame-seq/issues/10))
-- folder-based image sequences ([#11](https://github.com/Adasha/frame-seq/issues/11))
 - size mismatch management ([#12](https://github.com/Adasha/frame-seq/issues/12))
 
 
@@ -55,8 +55,27 @@ To use, embed JS file in `dist` and add the `<frame-seq>` element to your HTML. 
 
 
 
+For a numbered image sequence, you can give a filename pattern instead of listing every frame. This plays `walk/walk0001.png` to `walk/walk0008.png`:
+
+```HTML
+<frame-seq src="walk/walk[0001-0008].png"></frame-seq>
+```
+
+The range includes both ends. Numbers are zero-padded if either end is (`[01-10]` gives `01`, `02`… but `[1-10]` gives `1`, `2`…), and can count down (`[8-1]`).
+
+These images are created inside the element's shadow DOM, so style them with `::part(frame)`:
+
+```css
+frame-seq::part(frame) { width: 100%; }
+```
+
+They have empty `alt` text. If the animation conveys something, describe it on the element itself: `<frame-seq role="img" aria-label="A person walking" ... >`.
+
+
+
 ### Attributes
 
+- `src` - A filename pattern containing one number range, up to 10,000 frames. Its images are used instead of any nested elements. If the pattern isn't valid, a warning is logged and the nested elements are used.
 - `fps` - Playback speed (frames-per-second). Default 15; invalid or non-positive values fall back to the default.
 - `autoplay` - Boolean: Begin playback as soon as element is rendered.
 - `reverse` - Boolean: Playback is in opposite direction.
