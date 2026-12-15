@@ -13,8 +13,15 @@ const STATE_EVENTS = {
 };
 const DEFAULT_FPS = 15;
 const MAX_FRAME_GAP_MS = 250;
+const SORTINGS = ["default", "frame", "reverse"];
+const FILENAME_ORDER = new Intl.Collator("en", { numeric: true });
+function getFrameFilename(frame) {
+  const img = frame instanceof HTMLImageElement ? frame : frame.querySelector("img");
+  const src = img?.getAttribute("src")?.trim() ?? "";
+  return /^(data|blob):/i.test(src) ? "" : src.split(/[?#]/)[0].split("/").pop();
+}
 class HTMLFrameSeqElement extends HTMLElement {
-  static observedAttributes = ["autoplay", "firstframe", "fps", "height", "loop", "pingpong", "preload", "reverse", "src", "width"];
+  static observedAttributes = ["autoplay", "data-sorting", "firstframe", "fps", "height", "loop", "pingpong", "preload", "reverse", "src", "width"];
   #slot;
   #currentFrame = 1;
   /** @type {PlaybackState} */
@@ -28,6 +35,9 @@ class HTMLFrameSeqElement extends HTMLElement {
   #initialised = false;
   #loaded = false;
   #preloading = null;
+  // The last filename sort, reused until the frames or their filenames change.
+  #sortedFrames = [];
+  #sortedFrom = [];
   constructor() {
     super();
     const shadow = this.attachShadow({ mode: "open" });
@@ -62,7 +72,7 @@ class HTMLFrameSeqElement extends HTMLElement {
    * @type {number}
    */
   get totalFrames() {
-    return this.#frames.length;
+    return this.#slot.assignedElements().length;
   }
   /**
    * Playback speed in frames per second. Falls back to the default when the
@@ -249,13 +259,51 @@ class HTMLFrameSeqElement extends HTMLElement {
       }
     } else if (name === "pingpong") {
       this.#returning = false;
+    } else if (name === "data-sorting") {
+      if (newValue !== null && !SORTINGS.includes(newValue.toLowerCase())) {
+        console.warn(`frame-seq: unknown data-sorting "${newValue}". Using "default".`);
+      }
+      if (this.#initialised) {
+        this.#requestRender();
+      }
     }
     this.#emitStateChanged();
   }
   // INTERNALS
-  /** @type {Element[]} */
+  /**
+   * The frames in playback order.
+   * @type {Element[]}
+   */
   get #frames() {
-    return this.#slot.assignedElements();
+    const frames = this.#slot.assignedElements();
+    switch (this.#sorting) {
+      case "frame":
+        return this.#sortByFilename(frames);
+      case "reverse":
+        return frames.reverse();
+      default:
+        return frames;
+    }
+  }
+  /** @type {FrameSorting} */
+  get #sorting() {
+    const sorting = this.getAttribute("data-sorting")?.toLowerCase();
+    return SORTINGS.includes(sorting) ? sorting : "default";
+  }
+  /**
+   * Order frames by the numbers in their image filenames. Frames without a filename
+   * go last, and ties keep their child order.
+   * @param {Element[]} frames
+   * @returns {Element[]}
+   */
+  #sortByFilename(frames) {
+    const entries = frames.map((frame) => ({ frame, name: getFrameFilename(frame) }));
+    const unchanged = entries.length === this.#sortedFrom.length && entries.every(({ frame, name }, i) => frame === this.#sortedFrom[i].frame && name === this.#sortedFrom[i].name);
+    if (!unchanged) {
+      this.#sortedFrom = entries;
+      this.#sortedFrames = [...entries].sort((a, b) => !a.name - !b.name || FILENAME_ORDER.compare(a.name, b.name)).map(({ frame }) => frame);
+    }
+    return this.#sortedFrames;
   }
   get #startFrame() {
     return this.reverse ? this.totalFrames : 1;

@@ -375,6 +375,91 @@ describe('<frame-seq>', () => {
         });
     });
 
+    describe('data-sorting', () => {
+        function mountHTML(attrs, html)
+        {
+            document.body.innerHTML = `<frame-seq ${attrs}>${html}</frame-seq>`;
+            return document.querySelector('frame-seq');
+        }
+
+        const images = (...srcs) => srcs.map(src => `<img src="${src}" alt="${src}">`).join('');
+
+        /** The frames in playback order, found by stepping through them. */
+        async function order(el)
+        {
+            const seen = [];
+            for (let i = 1; i <= el.totalFrames; i++)
+            {
+                el.currentFrame = i;
+                await nextFrame();
+                const visible = Array.from(el.children).filter(child => child.style.display !== 'none');
+                expect(visible).toHaveLength(1);
+                seen.push(visible[0].getAttribute('alt') ?? visible[0].textContent);
+            }
+            return seen;
+        }
+
+        it('uses child order by default', async () => {
+            const html = images('b2.png', 'b1.png');
+            expect(await order(mountHTML('', html))).toEqual(['b2.png', 'b1.png']);
+            expect(await order(mountHTML('data-sorting="default"', html))).toEqual(['b2.png', 'b1.png']);
+        });
+
+        it('reverses child order', async () => {
+            const el = mount('data-sorting="reverse"', 3);
+            expect(await order(el)).toEqual(['3', '2', '1']);
+        });
+
+        it('shows the first sorted frame as soon as it is connected', () => {
+            const el = mount('data-sorting="reverse"', 3);
+            expect(el.currentFrame).toBe(1);
+            expect(Array.from(el.children).map(child => child.style.display)).toEqual(['none', 'none', '']);
+        });
+
+        it('sorts filenames by number', async () => {
+            const el = mountHTML('data-sorting="frame"', images('f10.png', 'f2.png', 'f001.png'));
+            expect(await order(el)).toEqual(['f001.png', 'f2.png', 'f10.png']);
+        });
+
+        it('ignores folders, queries and fragments', async () => {
+            const el = mountHTML('data-sorting="frame"', images('1/f3.png', '9/f1.png?v=8', '5/f2.png#7'));
+            expect(await order(el)).toEqual(['9/f1.png?v=8', '5/f2.png#7', '1/f3.png']);
+        });
+
+        it('sorts by nested images, with unnamed frames last in child order', async () => {
+            const el = mountHTML('data-sorting="frame"',
+                '<p>x</p><img src="data:image/gif;base64,R0lGOD1h" alt="data">'
+                + '<p>two<img src="f2.png"></p><img src="f1.png" alt="one">');
+            expect(await order(el)).toEqual(['one', 'two', 'x', 'data']);
+        });
+
+        it('re-sorts when frames or their sources change', async () => {
+            const el = mountHTML('data-sorting="frame"', images('f3.png', 'f2.png'));
+            expect(await order(el)).toEqual(['f2.png', 'f3.png']);
+            el.append(Object.assign(document.createElement('img'), { src: 'f1.png', alt: 'f1.png' }));
+            expect(await order(el)).toEqual(['f1.png', 'f2.png', 'f3.png']);
+            el.children[0].setAttribute('src', 'f0.png');
+            expect(await order(el)).toEqual(['f3.png', 'f1.png', 'f2.png']);
+        });
+
+        it('redraws when changed, keeping the frame number', async () => {
+            const el = mount('', 3);
+            el.dataset.sorting = 'reverse';
+            await nextFrame();
+            expect(el.currentFrame).toBe(1);
+            expect(el.children[2].style.display).toBe('');
+            expect(el.children[0].style.display).toBe('none');
+        });
+
+        it('warns about an unknown value and uses child order', async () => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const el = mount('data-sorting="random"', 3);
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(await order(el)).toEqual(['1', '2', '3']);
+            warn.mockRestore();
+        });
+    });
+
     it('computes duration from fps', () => {
         const el = mount('fps="5"', 10);
         expect(el.duration).toBe(2);

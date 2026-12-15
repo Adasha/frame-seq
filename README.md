@@ -17,12 +17,12 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 * pingpong playback
 * fps control
 * playback events
+* frame sorting
 
 ### TBD before v1 ([milestone](https://github.com/Adasha/frame-seq/milestone/1))
 - buffering ([#10](https://github.com/Adasha/frame-seq/issues/10))
 - folder-based image sequences ([#11](https://github.com/Adasha/frame-seq/issues/11))
 - size mismatch management ([#12](https://github.com/Adasha/frame-seq/issues/12))
-- `data-sorting` attribute for frame order: child order, numeric frame order, reversed ([#15](https://github.com/Adasha/frame-seq/issues/15))
 
 
 ### Post v1 ([milestone](https://github.com/Adasha/frame-seq/milestone/2))
@@ -35,7 +35,7 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 
 ## Usage
 
-To use, embed JS file in `dist` and add the `<frame-seq>` element to your HTML. Any elements nested inside will be played back in order of the HTML. Frames stay in the page DOM (they are projected through a slot), so they can be styled with ordinary CSS and added or removed at any time.
+To use, embed JS file in `dist` and add the `<frame-seq>` element to your HTML. Any elements nested inside will be played back in order of the HTML, unless `data-sorting` is set. Frames stay in the page DOM (they are projected through a slot), so they can be styled with ordinary CSS and added or removed at any time.
 
 
 ```HTML
@@ -65,12 +65,16 @@ To use, embed JS file in `dist` and add the `<frame-seq>` element to your HTML. 
 - `width` - Doesn't do anything yet.
 - `height` - Doesn't do anything yet.
 - `preload` - Boolean: Decodes all frames before playback starts. With `autoplay`, playback begins once the frames are ready.
+- `data-sorting` - The order of the frames:
+  - `default` - The order of the HTML. Also used if the value is missing or unknown.
+  - `frame` - By image filename, comparing numbers by value (`walk2.png` comes before `walk10.png`). Folders and query strings are ignored. A frame that isn't an image uses the first `<img>` inside it; frames without a filename go last.
+  - `reverse` - The reverse order of the HTML. Unlike the `reverse` attribute, this changes the frame numbers rather than the playback direction, so using both plays in HTML order.
 
 
 
 ### Properties
 
-All attributes are also expressed as properties. Additional properties are:
+All attributes are also expressed as properties (`data-sorting` as the standard `dataset.sorting`). Additional properties are:
 
 - `currentFrame` - The current playhead position (starting at 1).
 - `totalFrames` - The total number of frames in the animation (read-only).
