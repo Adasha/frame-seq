@@ -94,6 +94,11 @@
             });
 
 
+            ['play', 'pause', 'stop', 'loop', 'ended'].forEach(type => {
+                anim.addEventListener(type, () => console.log(type, anim.currentFrame));
+            });
+
+
             firstframeButton.addEventListener('click', () => {
                 anim.gotoAndPause(1);
             });

@@ -1,12 +1,15 @@
 /**
- * Event dispatched by `<frame-seq>` when its playback state changes.
+ * Event dispatched by `<frame-seq>` when its playback state changes, or when
+ * playback loops or reaches its end.
  * @extends Event
  */
 class PlaybackEvent extends Event
 {
-    static PLAYING = 'playbackStarted';
-    static PAUSED = 'playbackPaused';
-    static STOPPED = 'playbackStopped';
+    static PLAY = 'play';
+    static PAUSE = 'pause';
+    static STOP = 'stop';
+    static LOOP = 'loop';
+    static ENDED = 'ended';
 
     static STATE_CHANGED = 'stateChanged';
 }
@@ -14,6 +17,13 @@ class PlaybackEvent extends Event
 
 
 /** @typedef {'stopped' | 'playing' | 'paused'} PlaybackState */
+
+/** The event announcing a change to each state. */
+const STATE_EVENTS = {
+    playing: PlaybackEvent.PLAY,
+    paused: PlaybackEvent.PAUSE,
+    stopped: PlaybackEvent.STOP
+};
 
 const DEFAULT_FPS = 15;
 // A gap longer than this between animation frames (e.g. a backgrounded tab)
@@ -30,6 +40,11 @@ const MAX_FRAME_GAP_MS = 250;
  *
  * @author Adam Shailer <adasha76@outlook.com>
  * @extends HTMLElement
+ * @fires PlaybackEvent#play
+ * @fires PlaybackEvent#pause
+ * @fires PlaybackEvent#stop
+ * @fires PlaybackEvent#loop
+ * @fires PlaybackEvent#ended
  * @fires PlaybackEvent#stateChanged
  * @fires Event#enterFrame
  * @fires Event#loaded
@@ -428,13 +443,23 @@ class HTMLFrameSeqElement extends HTMLElement
 
     #setState(state)
     {
+        const changed = state !== this.#state;
         this.#state = state;
+        if(changed)
+        {
+            this.#emit(STATE_EVENTS[state]);
+        }
         this.#emitStateChanged();
+    }
+
+    #emit(type)
+    {
+        this.dispatchEvent(new PlaybackEvent(type));
     }
 
     #emitStateChanged()
     {
-        this.dispatchEvent(new PlaybackEvent(PlaybackEvent.STATE_CHANGED));
+        this.#emit(PlaybackEvent.STATE_CHANGED);
     }
 
     #onFramesChanged()
@@ -483,7 +508,9 @@ class HTMLFrameSeqElement extends HTMLElement
      * @param {DOMHighResTimeStamp} now
      */
     #onAnimationFrame = now => {
-        this.#playbackRequest = null;
+        // Queued before stepping, so that listeners which pause, restart or remove the
+        // element cancel or replace this request instead of adding a second loop.
+        this.#playbackRequest = requestAnimationFrame(this.#onAnimationFrame);
 
         const interval = 1000 / this.fps;
         let delta = Math.max(0, now - this.#lastFrameTime);
@@ -495,7 +522,7 @@ class HTMLFrameSeqElement extends HTMLElement
         this.#elapsed += delta;
 
         const frameBefore = this.#currentFrame;
-        while(this.#elapsed >= interval && this.playing)
+        while(this.#elapsed >= interval && this.#playbackRequest !== null)
         {
             this.#elapsed -= interval;
             this.#tick();
@@ -505,11 +532,6 @@ class HTMLFrameSeqElement extends HTMLElement
             // Render in this animation frame rather than queueing for the next.
             this.#render();
         }
-
-        if(this.playing)
-        {
-            this.#playbackRequest = requestAnimationFrame(this.#onAnimationFrame);
-        }
     };
 
     /** Advance one step in the playback direction, handling the end of the sequence. */
@@ -517,6 +539,7 @@ class HTMLFrameSeqElement extends HTMLElement
     {
         const step = this.#step;
         const next = this.#currentFrame + step;
+        let looped = false;
 
         if(next >= 1 && next <= this.totalFrames)
         {
@@ -525,17 +548,32 @@ class HTMLFrameSeqElement extends HTMLElement
         else if(this.pingpong && this.totalFrames > 1 && (this.loop || !this.#returning))
         {
             // Turn around without showing the end frame twice.
+            looped = this.#returning;
             this.#returning = !this.#returning;
             this.#seek(this.#currentFrame - step);
         }
         else if(this.loop)
         {
             this.#seek(step > 0 ? 1 : this.totalFrames);
+            looped = this.totalFrames > 0;
         }
         else
         {
             this.#returning = false;
             this.pause();
+            this.#emit(PlaybackEvent.ENDED);
+            return;
+        }
+
+        // A looping pingpong trip is complete as soon as it is back at its start.
+        if(this.#returning && this.loop && this.#currentFrame === this.#startFrame)
+        {
+            this.#returning = false;
+            looped = true;
+        }
+        if(looped)
+        {
+            this.#emit(PlaybackEvent.LOOP);
         }
     }
 
