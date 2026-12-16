@@ -750,14 +750,18 @@ class HTMLFrameSeqElement extends HTMLElement
 
     /**
      * Size the element and fit its frames to it. Without a size or a 'fit' there is
-     * no box to fit frames to, so they keep their own sizes.
+     * no box to fit frames to, so they keep their own sizes. A size in pixels also sets
+     * the proportions, as on an <img>, so a page can scale it with `height: auto`.
      */
     #applySize()
     {
         const width = parseDimension(this.width);
         const height = parseDimension(this.height);
+        const ratio = [width, height].every(size => /px$/i.test(size))
+            ? `aspect-ratio: ${parseFloat(width)} / ${parseFloat(height)};`
+            : '';
         this.#boxStyles.replaceSync(!width && !height && !this.hasAttribute('fit') ? '' : `${BOX_STYLES}
-            :host { ${width && `width: ${width};`} ${height && `height: ${height};`} }
+            :host { ${width && `width: ${width};`} ${height && `height: ${height};`} ${ratio} }
             ::slotted(*), [part=frame] { object-fit: ${this.fit}; }`);
     }
 

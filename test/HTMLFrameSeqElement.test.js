@@ -770,6 +770,15 @@ describe('<frame-seq>', () => {
             expect(css).toContain('object-fit: contain');
         });
 
+        it('takes its proportions from a width and height in pixels', () => {
+            expect(styles(mount('width="320" height="240PX"'))).toMatch(/aspect-ratio: 320 \/ 240/);
+        });
+
+        it.each(['width="320"', 'height="240"', 'width="100%" height="240"', 'width="50%" height="50%"', 'fit="cover"'])(
+            'has no proportions of its own with %s', attrs => {
+                expect(styles(mount(attrs))).not.toContain('aspect-ratio');
+            });
+
         it('goes back to the natural size when the attributes are removed', () => {
             const el = mount('width="320" fit="cover"');
             el.removeAttribute('width');
