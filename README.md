@@ -102,6 +102,12 @@ By default each frame keeps its own size, so if they differ the element changes 
 <frame-seq src="walk/walk[0001-0008].png" width="320" height="240" fit="cover"></frame-seq>
 ```
 
+If both are in pixels they also set the element's proportions, as on an `<img>`, so you can make it shrink on narrow screens with CSS:
+
+```css
+frame-seq { max-width: 100%; height: auto; }
+```
+
 With only one of them, the other follows each frame's proportions, so the element still changes size if those differ.
 
 You can size the element with CSS instead. Include `fit`, so that frames are scaled to it:
