@@ -200,7 +200,7 @@ For an animation with controls, use `dist/HTMLFrameSeqPlayerElement.js` instead 
 
 This adds play/pause, stop, previous and next frame, a scrubber, a frame counter and a loop toggle.
 
-Add the `advanced` attribute for a second row of controls, intended for animators: reverse, ping-pong and frame rate.
+Add the `advanced` attribute for a second row of controls, intended for animators: first and last frame, reverse, ping-pong and frame rate.
 
 ```HTML
 <frame-seq-player advanced> ... </frame-seq-player>

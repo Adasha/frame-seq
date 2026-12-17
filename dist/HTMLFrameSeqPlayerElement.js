@@ -760,7 +760,7 @@
         background: color-mix(in srgb, currentColor 20%, transparent);
         box-shadow: inset 0 0 0 1px currentColor;
     }
-    [part=advanced] button { padding-inline: 8px; }
+    button.text { padding-inline: 8px; }
     button:disabled { opacity: 0.4; cursor: default; }
     @media (hover: hover) {
         button:not(:disabled):hover { background: color-mix(in srgb, currentColor 20%, transparent); }
@@ -797,9 +797,11 @@
     play: "M7 4v16l13-8z",
     pause: "M6 4h4v16H6zM14 4h4v16h-4z",
     stop: "M5 5h14v14H5z",
-    // The bar is behind the arrow, as in editing software: in front of it means skip to the start or end.
+    // The bar is behind the arrow to step, as in editing software, and in front of it to skip to an end.
     prev: "M13 5v14l-9-7zM16 5h3v14h-3z",
     next: "M11 5v14l9-7zM5 5h3v14H5z",
+    first: "M5 5h3v14H5zM20 5v14l-10-7z",
+    last: "M16 5h3v14h-3zM4 5v14l10-7z",
     loop: "M7 7h10v3l4-4-4-4v3H5v6h2zM17 17H7v-3l-4 4 4 4v-3h12v-6h-2z"
   };
   var HTMLFrameSeqPlayerElement = class extends HTMLElement {
@@ -856,6 +858,8 @@
       this.#advancedRow.part = "advanced";
       this.#advancedRow.hidden = true;
       this.#advancedRow.append(
+        this.#createButton("first", "First frame", () => this.#seq.gotoAndPause(1)),
+        this.#createButton("last", "Last frame", () => this.#seq.gotoAndPause(this.#seq.totalFrames)),
         this.#createTextToggle("reverse", "Reverse"),
         this.#createTextToggle("pingpong", "Ping-pong"),
         this.#createFpsField()
@@ -897,6 +901,7 @@
     #createTextToggle(property, label) {
       const button = document.createElement("button");
       button.type = "button";
+      button.className = "text";
       button.part = `button ${property}-button`;
       button.textContent = label;
       button.addEventListener("click", () => this.#toggle(property));

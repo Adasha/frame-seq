@@ -105,6 +105,15 @@ describe('<frame-seq-player>', () => {
         expect(advanced.hidden).toBe(true);
     });
 
+    it('skips to the first and last frames, pausing playback', () => {
+        const { seq, part } = mount('autoplay loop reverse');
+        part('first-button').click();
+        expect(seq.currentFrame).toBe(1);
+        expect(seq.paused).toBe(true);
+        part('last-button').click();
+        expect(seq.currentFrame).toBe(5);
+    });
+
     it.each(['reverse', 'pingpong'])('toggles %s and follows the attribute', property => {
         const { seq, part } = mount();
         const button = part(`${property}-button`);
