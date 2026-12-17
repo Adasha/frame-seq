@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <title>frame-seq player test</title>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width">
+        <style>
+            body { font-family: system-ui, sans-serif; }
+            section { padding: 1em; }
+            .dark { background: #222; color: #eee; --frame-seq-accent: orange; }
+        </style>
+    </head>
+    <body>
+        <section>
+            <h2>Looping, autoplay</h2>
+            <frame-seq-player>
+                <frame-seq src="walk/walk[0001-0008].png" width="320" height="320" fps="12" autoplay loop></frame-seq>
+            </frame-seq-player>
+        </section>
+        <section class="dark">
+            <h2>Plays once, dark background, accent colour</h2>
+            <frame-seq-player>
+                <frame-seq src="walk/walk[0001-0008].png" width="320" height="320" fps="4"></frame-seq>
+            </frame-seq-player>
+        </section>
+        <section>
+            <h2>Ping-pong, reversed, nested frames</h2>
+            <frame-seq-player>
+                <frame-seq width="320" height="320" fps="4" pingpong reverse>
+                    <img src="walk/walk0001.png" alt="">
+                    <img src="walk/walk0002.png" alt="">
+                    <img src="walk/walk0003.png" alt="">
+                    <img src="walk/walk0004.png" alt="">
+                </frame-seq>
+            </frame-seq-player>
+        </section>
+        <section>
+            <h2>Small animation</h2>
+            <frame-seq-player>
+                <frame-seq src="walk/walk[0001-0008].png" width="96" height="96" loop></frame-seq>
+            </frame-seq-player>
+        </section>
+        <section>
+            <h2>No animation</h2>
+            <frame-seq-player></frame-seq-player>
+        </section>
+        <script src="../dist/HTMLFrameSeqPlayerElement.js"></script>
+    </body>
+</html>
