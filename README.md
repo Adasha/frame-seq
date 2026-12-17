@@ -156,9 +156,8 @@ These methods will almost certainly be thinned out in a future version.
 
 - `play()` - Plays from the current frame, as with `<video>`. At the end, starts again from the beginning. Does nothing during playback.
 - `pause()`
-- `resume()` - Like `play()`, but doesn't start again from the end.
 - `stop()` - Stops and returns to the beginning. Call `stop()` then `play()` to restart.
-- `gotoAndPlay(frame)`
+- `gotoAndPlay(frame)` - Plays on from the given frame. Unlike `play()`, doesn't start again if that is the end.
 - `gotoAndPause(frame)`
 - `nextFrame()`
 - `prevFrame()`
@@ -174,7 +173,7 @@ These methods will almost certainly be thinned out in a future version.
 - `ended` - When playback reaches the end by itself, just after `pause`. Never fires with `loop`.
 - `buffering` - When playback has to wait for upcoming frames.
 - `buffered` - When those frames are ready and playback carries on. Doesn't fire if playback is paused or stopped during the wait.
-- `stateChanged` - After `play()`, `pause()`, `resume()` or `stop()`, or when any attribute is modified.
+- `stateChanged` - After `play()`, `pause()` or `stop()`, or when any attribute is modified.
 - `enterFrame` - At the beginning of each redraw.
 - `loaded` - When preloading has finished (only fires with `preload`).
 

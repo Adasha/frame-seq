@@ -366,7 +366,8 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         {
             this.#hold.abort();
             this.#hold = null;
-            this.#seq.resume();
+            // Not play(), which would start again if let go at the end.
+            this.#seq.gotoAndPlay(this.#seq.currentFrame);
         }
     }
 
