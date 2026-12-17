@@ -163,6 +163,63 @@ describe('<frame-seq>', () => {
         el.stop();
     });
 
+    describe('play()', () => {
+        it('continues from the current frame', () => {
+            const el = mount();
+            el.currentFrame = 3;
+            el.play();
+            expect(el.currentFrame).toBe(3);
+            el.pause();
+            el.play();
+            expect(el.currentFrame).toBe(3);
+        });
+
+        it.each([['', 5, 1], ['reverse', 1, 5]])('starts again from the end (%s)', (attrs, end, start) => {
+            const el = mount(attrs);
+            el.gotoAndPause(end);
+            el.play();
+            expect(el.currentFrame).toBe(start);
+        });
+
+        it('starts from the first frame after stop()', () => {
+            const el = mount();
+            el.gotoAndPlay(3);
+            el.stop();
+            el.play();
+            expect(el.currentFrame).toBe(1);
+        });
+
+        it('starts from the right end if the start moved while stopped', () => {
+            const el = mount('pingpong');
+            el.reverse = true;
+            el.append(document.createElement('span'));
+            el.play();
+            expect(el.currentFrame).toBe(6);
+        });
+
+        it('does not interrupt playback', () => {
+            vi.useFakeTimers();
+            const el = mount('fps="10"');
+            el.play();
+            vi.advanceTimersByTime(60);
+            el.play();
+            vi.advanceTimersByTime(60);
+            expect(el.currentFrame).toBe(2);
+        });
+
+        it('keeps heading back when a pingpong is paused', () => {
+            vi.useFakeTimers();
+            const el = mount('fps="10" pingpong', 3);
+            el.play();
+            vi.advanceTimersByTime(320);
+            expect(el.currentFrame).toBe(2);
+            el.pause();
+            el.play();
+            vi.advanceTimersByTime(120);
+            expect(el.currentFrame).toBe(1);
+        });
+    });
+
     describe('pingpong', () => {
         // One entry per frame interval, starting with the frame shown on play().
         function record(el, steps)
@@ -217,9 +274,10 @@ describe('<frame-seq>', () => {
             expect(sample(el, 2)).toEqual([3, 2, 1]);
         });
 
-        it('sets off in the starting direction again after play() or stop()', () => {
+        it('sets off in the starting direction again after stop()', () => {
             const el = mount('fps="10" pingpong', 4);
             record(el, 4);
+            el.stop();
             expect(record(el, 2)).toEqual([1, 2, 3]);
             vi.advanceTimersByTime(200);
             el.stop();

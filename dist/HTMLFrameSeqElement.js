@@ -278,14 +278,19 @@ class HTMLFrameSeqElement extends HTMLElement {
   }
   // METHODS
   /**
-   * Begin playback from the first frame, or the last frame if 'reverse' is set.
+   * Begin or continue playback from the current frame. If playback is already at its end,
+   * start again from the first frame, or the last frame if 'reverse' is set.
    */
   play() {
     this.#canAutoplay = false;
-    this.#atStart = false;
-    this.#returning = false;
-    this.#seek(this.#startFrame);
-    this.#startPlayback();
+    if (!this.playing) {
+      if (this.#atStart || !this.#getNextPosition({ frame: this.#currentFrame, returning: this.#returning })) {
+        this.#returning = false;
+        this.#seek(this.#startFrame);
+      }
+      this.#atStart = false;
+      this.#startPlayback();
+    }
     this.#setState("playing");
   }
   /**
@@ -298,7 +303,7 @@ class HTMLFrameSeqElement extends HTMLElement {
     this.#setState("paused");
   }
   /**
-   * Resume playback from the current frame.
+   * Resume playback from the current frame. Unlike play(), doesn't start again from the end.
    */
   resume() {
     this.#canAutoplay = false;
