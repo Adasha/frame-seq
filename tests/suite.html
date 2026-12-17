@@ -1,190 +1,455 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
     <head>
-        <title>frame-seq test suite</title>
+        <title>frame-seq examples</title>
         <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width">
+        <style>
+            body { max-width: 1200px; margin: 0 auto; padding: 1rem; font: 1rem/1.4 system-ui, sans-serif; color: #222; background: #fff; }
+            h2 { margin-top: 3rem; }
+            h3, section p { margin: 0 0 0.5rem; }
+            .examples { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 1rem; }
+            section { min-width: 0; padding: 1rem; border: 1px solid #ccc; border-radius: 4px; }
+            .actions { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.5rem; }
+            button { font: inherit; }
+            pre { overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0.5rem 0 0; padding: 0.5rem; font-size: 0.75rem; background: #f3f3f3; }
+            .log { height: 6rem; }
+            .log:empty::before { content: 'No events yet'; color: #666; }
+            .dark { padding: 0.5rem; background: #222; color: #eee; }
+
+            /* Shows the size of each element. */
+            .live > frame-seq { outline: 1px dashed #c33; }
+            /* Elements without a size are inline, and browsers outline those differently. */
+            .live > frame-seq:not([width], [fit]) { display: inline-block; }
+            .digits { font: bold 4rem/1.2 system-ui, sans-serif; }
+            figure { display: inline-block; margin: 0; text-align: center; font-weight: bold; }
+            figure img { display: block; width: 120px; }
+        </style>
     </head>
     <body>
-        <div>
-            <section id="suite">
+        <h1>frame-seq examples</h1>
+        <p>Each example says what you should see, so this page also works as a check in a new browser. Dashed lines show the size of the element.</p>
+        <p><button type="button" id="pause-all">Pause all</button> <button type="button" id="play-all">Play all</button></p>
 
-
-                <frame-seq id="test" width="320" height="320" fps="12" autoplay loop>
-                    <img src="walk/walk0001.png" width="320" height="320" alt="">
-                    <img src="walk/walk0002.png" width="320" height="320" alt="">
-                    <img src="walk/walk0003.png" width="320" height="320" alt="">
-                    <img src="walk/walk0004.png" width="320" height="320" alt="">
-                    <img src="walk/walk0005.png" width="320" height="320" alt="">
-                    <img src="walk/walk0006.png" width="320" height="320" alt="">
-                    <img src="walk/walk0007.png" width="320" height="320" alt="">
-                    <img src="walk/walk0008.png" width="320" height="320" alt="">
-                </frame-seq>
-
-                <frame-seq id="test-src" src="walk/walk[0001-0008].png" fps="12" autoplay loop></frame-seq>
-
-                <!-- Frames of different sizes, fitted to one box. -->
-                <frame-seq id="test-fit" width="320" height="320" fps="2" autoplay loop style="background: #ddd">
-                    <img src="walk/walk0001.png" alt="">
-                    <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='100'%3E%3Ccircle cx='50' cy='50' r='50'/%3E%3Ccircle cx='350' cy='50' r='50'/%3E%3C/svg%3E" alt="">
-                    <img src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='50' height='150'%3E%3Ccircle cx='25' cy='25' r='25'/%3E%3Ccircle cx='25' cy='125' r='25'/%3E%3C/svg%3E" alt="">
-                </frame-seq>
-
+        <h2>Frames</h2>
+        <div class="examples">
+            <section id="nested">
+                <h3>Nested images</h3>
+                <p>The figure walks on a loop.</p>
+                <div class="live">
+                    <frame-seq fps="12" width="160" height="160" autoplay loop>
+                        <img src="walk/walk0001.png" alt="">
+                        <img src="walk/walk0002.png" alt="">
+                        <img src="walk/walk0003.png" alt="">
+                        <img src="walk/walk0004.png" alt="">
+                        <img src="walk/walk0005.png" alt="">
+                        <img src="walk/walk0006.png" alt="">
+                        <img src="walk/walk0007.png" alt="">
+                        <img src="walk/walk0008.png" alt="">
+                    </frame-seq>
+                </div>
             </section>
-
-            <aside id="controls">
-                <button id="firstframe-button">|&lt;</button>
-                <button id="prevframe-button">&lt;</button>
-                <button id="playrev-button">&#9204;</button>
-                <button id="pause-button">&#9208;</button>
-                <button id="play-button">&#9205;</button>
-                <button id="nextframe-button">&gt;</button>
-                <button id="lastframe-button">&gt;|</button>
-                <button id="stop-button">&#9209;</button>
-                <br>
-                <label for="frame-scrubber">Frame:</label>
-                <input type="range" min="1" id="frame-scrubber">
-                <span id="frame-counter">&nbsp;</span>
-                <input type="number" min="0" max="60" step="0.1" id="fps-value" style="width: 4em">
-                <label for="fps-value">FPS</label>
-                <br>
-                <input type="checkbox" id="loop-check"><label for="loop-check">Loop</label>
-                <input type="checkbox" id="reverse-check"><label for="reverse-check">Reverse</label>
-                <input type="checkbox" id="pingpong-check"><label for="pingpong-check">Ping-pong</label>
-                <br>
-                <label for="sorting-select">Sorting:</label>
-                <select id="sorting-select">
-                    <option>default</option>
-                    <option>frame</option>
-                    <option>reverse</option>
-                </select>
-                <button id="shuffle-button">Shuffle HTML order</button>
-                <br>
-                <label for="fit-select">Fit (third animation):</label>
-                <select id="fit-select">
-                    <option>contain</option>
-                    <option>cover</option>
-                    <option>fill</option>
-                    <option>none</option>
-                    <option>scale-down</option>
-                </select>
-            </aside>
+            <section id="src">
+                <h3>Filename pattern</h3>
+                <p>Looks the same as the nested images.</p>
+                <div class="live">
+                    <frame-seq src="walk/walk[0001-0008].png" fps="12" width="160" height="160" autoplay loop></frame-seq>
+                </div>
+            </section>
+            <section id="src-down">
+                <h3>Pattern counting down</h3>
+                <p>The figure walks backwards.</p>
+                <div class="live">
+                    <frame-seq src="walk/walk[0008-0001].png" fps="12" width="160" height="160" autoplay loop></frame-seq>
+                </div>
+            </section>
+            <section id="html">
+                <h3>Any HTML</h3>
+                <p>Counts 1, 2, 3 and repeats. Adding a frame extends the count and removing one shortens it, without stopping.</p>
+                <div class="live">
+                    <frame-seq class="digits" fps="2" autoplay loop>
+                        <span>1</span>
+                        <span>2</span>
+                        <span>3</span>
+                    </frame-seq>
+                </div>
+                <div class="actions">
+                    <button type="button" id="add-frame">Add frame</button>
+                    <button type="button" id="remove-frame">Remove frame</button>
+                </div>
+            </section>
         </div>
-        <script src="../dist/HTMLFrameSeqElement.js"></script>
+
+        <h2>Playback</h2>
+        <div class="examples">
+            <section id="once">
+                <h3>Play once</h3>
+                <p>Counts from 1 to 5 and stays on 5. Play again starts from 1.</p>
+                <div class="live">
+                    <frame-seq class="digits" fps="2" autoplay>
+                        <span>1</span>
+                        <span>2</span>
+                        <span>3</span>
+                        <span>4</span>
+                        <span>5</span>
+                    </frame-seq>
+                </div>
+                <div class="actions">
+                    <button type="button" data-call="play()">Play again</button>
+                </div>
+            </section>
+            <section id="reverse">
+                <h3>Reverse</h3>
+                <p>Counts down from 5 to 1 and repeats.</p>
+                <div class="live">
+                    <frame-seq class="digits" fps="2" autoplay reverse loop>
+                        <span>1</span>
+                        <span>2</span>
+                        <span>3</span>
+                        <span>4</span>
+                        <span>5</span>
+                    </frame-seq>
+                </div>
+            </section>
+            <section id="pingpong">
+                <h3>Ping-pong</h3>
+                <p>Counts up to 5, back down to 1 and repeats. The numbers at each end show once, not twice.</p>
+                <div class="live">
+                    <frame-seq class="digits" fps="2" autoplay pingpong loop>
+                        <span>1</span>
+                        <span>2</span>
+                        <span>3</span>
+                        <span>4</span>
+                        <span>5</span>
+                    </frame-seq>
+                </div>
+            </section>
+            <section id="pingpong-reverse">
+                <h3>Ping-pong in reverse, once</h3>
+                <p>Counts from 5 down to 1, back up to 5 and stays there.</p>
+                <div class="live">
+                    <frame-seq class="digits" fps="2" autoplay pingpong reverse>
+                        <span>1</span>
+                        <span>2</span>
+                        <span>3</span>
+                        <span>4</span>
+                        <span>5</span>
+                    </frame-seq>
+                </div>
+                <div class="actions">
+                    <button type="button" data-call="play()">Play again</button>
+                </div>
+            </section>
+            <section id="fps">
+                <h3>Frame rate</h3>
+                <p>The second figure walks three times as fast as the first.</p>
+                <div class="live">
+                    <frame-seq src="walk/walk[0001-0008].png" fps="6" width="140" height="140" autoplay loop></frame-seq>
+                    <frame-seq src="walk/walk[0001-0008].png" fps="18" width="140" height="140" autoplay loop></frame-seq>
+                </div>
+            </section>
+        </div>
+
+        <h2>Frame order</h2>
+        <div class="examples">
+            <section id="sort-default">
+                <h3>HTML order</h3>
+                <p>Shows 3, 1, 4, 2: the order of the HTML.</p>
+                <div class="live">
+                    <frame-seq fps="2" autoplay loop>
+                        <figure><img src="walk/walk0003.png" alt=""><figcaption>3</figcaption></figure>
+                        <figure><img src="walk/walk0001.png" alt=""><figcaption>1</figcaption></figure>
+                        <figure><img src="walk/walk0004.png" alt=""><figcaption>4</figcaption></figure>
+                        <figure><img src="walk/walk0002.png" alt=""><figcaption>2</figcaption></figure>
+                    </frame-seq>
+                </div>
+            </section>
+            <section id="sort-frame">
+                <h3>Sorted by filename</h3>
+                <p>Shows 1, 2, 3, 4, although the HTML is in a different order. Shuffling the HTML doesn't change that.</p>
+                <div class="live">
+                    <frame-seq data-sorting="frame" fps="2" autoplay loop>
+                        <figure><img src="walk/walk0003.png" alt=""><figcaption>3</figcaption></figure>
+                        <figure><img src="walk/walk0001.png" alt=""><figcaption>1</figcaption></figure>
+                        <figure><img src="walk/walk0004.png" alt=""><figcaption>4</figcaption></figure>
+                        <figure><img src="walk/walk0002.png" alt=""><figcaption>2</figcaption></figure>
+                    </frame-seq>
+                </div>
+                <div class="actions">
+                    <button type="button" id="shuffle">Shuffle HTML</button>
+                </div>
+            </section>
+            <section id="sort-reverse">
+                <h3>Reverse HTML order</h3>
+                <p>Shows 2, 4, 1, 3: the HTML order from last to first.</p>
+                <div class="live">
+                    <frame-seq data-sorting="reverse" fps="2" autoplay loop>
+                        <figure><img src="walk/walk0003.png" alt=""><figcaption>3</figcaption></figure>
+                        <figure><img src="walk/walk0001.png" alt=""><figcaption>1</figcaption></figure>
+                        <figure><img src="walk/walk0004.png" alt=""><figcaption>4</figcaption></figure>
+                        <figure><img src="walk/walk0002.png" alt=""><figcaption>2</figcaption></figure>
+                    </frame-seq>
+                </div>
+            </section>
+        </div>
+
+        <h2>Frame sizes</h2>
+        <div class="examples">
+            <section id="size-none">
+                <h3>No size set</h3>
+                <p>The outline changes size with each frame.</p>
+                <div class="live">
+                    <frame-seq fps="1" autoplay loop>
+                        <img src="shapes/wide.svg" alt="">
+                        <img src="shapes/tall.svg" alt="">
+                    </frame-seq>
+                </div>
+            </section>
+            <section id="fit-contain">
+                <h3>Fit: contain (default)</h3>
+                <p>All of each shape shows, as large as possible. The outline stays 160 by 120.</p>
+                <div class="live">
+                    <frame-seq width="160" height="120" fit="contain" fps="1" autoplay loop>
+                        <img src="shapes/wide.svg" alt="">
+                        <img src="shapes/tall.svg" alt="">
+                    </frame-seq>
+                </div>
+            </section>
+            <section id="fit-cover">
+                <h3>Fit: cover</h3>
+                <p>Each shape fills the outline and is cropped. The outline stays 160 by 120.</p>
+                <div class="live">
+                    <frame-seq width="160" height="120" fit="cover" fps="1" autoplay loop>
+                        <img src="shapes/wide.svg" alt="">
+                        <img src="shapes/tall.svg" alt="">
+                    </frame-seq>
+                </div>
+            </section>
+            <section id="fit-fill">
+                <h3>Fit: fill</h3>
+                <p>Each shape is stretched to the outline. The outline stays 160 by 120.</p>
+                <div class="live">
+                    <frame-seq width="160" height="120" fit="fill" fps="1" autoplay loop>
+                        <img src="shapes/wide.svg" alt="">
+                        <img src="shapes/tall.svg" alt="">
+                    </frame-seq>
+                </div>
+            </section>
+            <section id="fit-none">
+                <h3>Fit: none</h3>
+                <p>Shapes keep their own size. Both are too big in one direction, so they are cropped. The outline stays 160 by 120.</p>
+                <div class="live">
+                    <frame-seq width="160" height="120" fit="none" fps="1" autoplay loop>
+                        <img src="shapes/wide.svg" alt="">
+                        <img src="shapes/tall.svg" alt="">
+                    </frame-seq>
+                </div>
+            </section>
+            <section id="fit-scale-down">
+                <h3>Fit: scale-down</h3>
+                <p>Looks the same as contain, because both shapes are too big for the outline. The outline stays 160 by 120.</p>
+                <div class="live">
+                    <frame-seq width="160" height="120" fit="scale-down" fps="1" autoplay loop>
+                        <img src="shapes/wide.svg" alt="">
+                        <img src="shapes/tall.svg" alt="">
+                    </frame-seq>
+                </div>
+            </section>
+            <section id="percent">
+                <h3>Percentage width</h3>
+                <p>The figure fills half the width of this example, and stays square when you resize the window.</p>
+                <div class="live">
+                    <frame-seq src="walk/walk[0001-0008].png" width="50%" fps="12" autoplay loop></frame-seq>
+                </div>
+            </section>
+            <section id="css-size">
+                <h3>Sized with CSS</h3>
+                <p>The outline fills the width of this example at 2:1, with the figure centred inside.</p>
+                <div class="live">
+                    <frame-seq src="walk/walk[0001-0008].png" fit="contain" fps="12" autoplay loop style="width: 100%; aspect-ratio: 2 / 1"></frame-seq>
+                </div>
+            </section>
+        </div>
+
+        <h2>Loading</h2>
+        <div class="examples">
+            <section id="preload">
+                <h3>Preload</h3>
+                <p>After reloading, stays on the first frame until the log shows loaded, then plays. Slow the network down in your browser's developer tools to see the wait.</p>
+                <div class="live">
+                    <frame-seq src="walk/walk[0001-0008].png" fps="12" width="160" height="160" preload autoplay loop></frame-seq>
+                </div>
+                <div class="actions">
+                    <button type="button" data-reload>Reload frames</button>
+                </div>
+                <pre class="log" data-events="loaded play"></pre>
+            </section>
+            <section id="buffer">
+                <h3>Buffering</h3>
+                <p>On a slow network, holds while buffering and then carries on without skipping a frame.</p>
+                <div class="live">
+                    <frame-seq src="walk/walk[0001-0008].png" fps="12" width="160" height="160" autoplay loop></frame-seq>
+                </div>
+                <div class="actions">
+                    <button type="button" data-reload>Reload frames</button>
+                </div>
+                <pre class="log" data-events="buffering buffered"></pre>
+            </section>
+            <section id="buffer-off">
+                <h3>Buffering off</h3>
+                <p>On a slow network, keeps going and leaves out frames that haven't loaded.</p>
+                <div class="live">
+                    <frame-seq src="walk/walk[0001-0008].png" buffer="0" fps="12" width="160" height="160" autoplay loop></frame-seq>
+                </div>
+                <div class="actions">
+                    <button type="button" data-reload>Reload frames</button>
+                </div>
+            </section>
+        </div>
+
+        <h2>Methods and events</h2>
+        <div class="examples">
+            <section id="methods">
+                <h3>Methods and events</h3>
+                <p>Each button calls the method it names. The log shows the events fired, with the frame number. Playing to the end logs pause then ended.</p>
+                <div class="live">
+                    <frame-seq class="digits" fps="2">
+                        <span>1</span>
+                        <span>2</span>
+                        <span>3</span>
+                        <span>4</span>
+                        <span>5</span>
+                    </frame-seq>
+                </div>
+                <div class="actions">
+                    <button type="button" data-call>play()</button>
+                    <button type="button" data-call>pause()</button>
+                    <button type="button" data-call>stop()</button>
+                    <button type="button" data-call>gotoAndPlay(3)</button>
+                    <button type="button" data-call>gotoAndPause(3)</button>
+                    <button type="button" data-call>prevFrame()</button>
+                    <button type="button" data-call>nextFrame()</button>
+                </div>
+                <pre class="log" data-events="play pause stop loop ended"></pre>
+            </section>
+        </div>
+
+        <h2>Player controls</h2>
+        <div class="examples">
+            <section id="player">
+                <h3>Basic</h3>
+                <p>Every button and the scrubber control the animation. Dragging the scrubber during playback holds it until you let go.</p>
+                <div class="live">
+                    <frame-seq-player>
+                        <frame-seq src="walk/walk[0001-0008].png" width="320" height="320" fps="12" loop></frame-seq>
+                    </frame-seq-player>
+                </div>
+            </section>
+            <section id="player-advanced">
+                <h3>Advanced</h3>
+                <p>Has a second row: first and last frame, reverse, ping-pong and frame rate.</p>
+                <div class="live">
+                    <frame-seq-player advanced>
+                        <frame-seq src="walk/walk[0001-0008].png" width="320" height="320" fps="12" loop></frame-seq>
+                    </frame-seq-player>
+                </div>
+            </section>
+            <section id="player-dark">
+                <h3>Small, on a dark background</h3>
+                <p>Controls are light and wider than the animation. The scrubber turns orange up to the current frame.</p>
+                <div class="live dark">
+                    <frame-seq-player advanced style="--frame-seq-accent: orange">
+                        <frame-seq src="walk/walk[0001-0008].png" width="96" height="96" loop></frame-seq>
+                    </frame-seq-player>
+                </div>
+            </section>
+            <section id="player-empty">
+                <h3>No animation</h3>
+                <p>Controls are greyed out and the counter shows 0 / 0.</p>
+                <div class="live">
+                    <frame-seq-player></frame-seq-player>
+                </div>
+            </section>
+        </div>
+
         <script>
+            // Show each example's markup. Runs before the elements are defined, because they change their frames' styles.
+            for(const live of document.querySelectorAll('.live'))
+            {
+                const lines = live.innerHTML.replace(/ (autoplay|loop|reverse|pingpong|preload|advanced)=""/g, ' $1').split('\n').filter(line => line.trim());
+                const indent = lines[0].search(/\S/);
+                const code = document.createElement('pre');
+                code.textContent = lines.map(line => line.slice(indent)).join('\n');
+                live.parentElement.append(code);
+            }
+        </script>
+        <!-- The player's file includes frame-seq too, but loading both checks that they work together. -->
+        <script src="../dist/HTMLFrameSeqElement.js"></script>
+        <script src="../dist/HTMLFrameSeqPlayerElement.js"></script>
+        <script>
+            const all = [...document.querySelectorAll('frame-seq')];
+            const pauseAll = () => all.forEach(seq => seq.pause());
+            document.getElementById('pause-all').addEventListener('click', pauseAll);
+            document.getElementById('play-all').addEventListener('click', () => all.forEach(seq => seq.play()));
+            if(matchMedia('(prefers-reduced-motion: reduce)').matches)
+            {
+                pauseAll();
+            }
 
-            let anim = document.getElementById('test');
+            // Buttons that call a method, named by data-call or their own text, e.g. "gotoAndPlay(3)".
+            for(const button of document.querySelectorAll('[data-call]'))
+            {
+                const [, method, frame] = (button.dataset.call || button.textContent).match(/^(\w+)\((\d*)\)$/);
+                const seq = button.closest('section').querySelector('frame-seq');
+                button.addEventListener('click', () => seq[method](...(frame ? [Number(frame)] : [])));
+            }
 
-            let firstframeButton = document.getElementById('firstframe-button'),
-                prevframeButton = document.getElementById('prevframe-button'),
-                playrevButton = document.getElementById('playrev-button'),
-                pauseButton = document.getElementById('pause-button'),
-                playButton = document.getElementById('play-button'),
-                nextframeButton = document.getElementById('nextframe-button'),
-                lastframeButton = document.getElementById('lastframe-button'),
-                stopButton = document.getElementById('stop-button');
-
-            let frameScrubber = document.getElementById('frame-scrubber'),
-                frameCounter = document.getElementById('frame-counter'),
-                fpsValue = document.getElementById('fps-value');
-
-            let loopCheck = document.getElementById('loop-check'),
-                reverseCheck = document.getElementById('reverse-check'),
-                pingpongCheck = document.getElementById('pingpong-check');
-            
-            
-            frameScrubber.max = anim.totalFrames;
-            fpsValue.value = anim.fps;
-            loopCheck.checked = anim.loop;
-            reverseCheck.checked = anim.reverse;
-            pingpongCheck.checked = anim.pingpong;
-
-
-
-            anim.addEventListener('enterFrame', () => {
-                frameScrubber.value = anim.currentFrame;
-                frameCounter.innerHTML = anim.currentFrame + '/' + anim.totalFrames + ' @';
-            });
-            anim.addEventListener('stateChanged', () => {
-                if(anim.paused)
+            for(const log of document.querySelectorAll('.log'))
+            {
+                const seq = log.closest('section').querySelector('frame-seq');
+                for(const type of log.dataset.events.split(' '))
                 {
-                    pauseButton.style = 'background-color: #ff0';
+                    seq.addEventListener(type, () => {
+                        log.textContent = `${type} @ ${seq.currentFrame}\n${log.textContent}`;
+                    });
                 }
-                else
+            }
+
+            // Load the images again, with a new address so that they don't come from the cache.
+            for(const button of document.querySelectorAll('[data-reload]'))
+            {
+                button.addEventListener('click', () => {
+                    const seq = button.closest('section').querySelector('frame-seq');
+                    seq.src = `walk/walk[0001-0008].png?${Date.now()}`;
+                    if(seq.preload)
+                    {
+                        // Preloading only delays the start, so go back to it.
+                        seq.stop();
+                        seq.addEventListener('loaded', () => seq.play(), { once: true });
+                    }
+                });
+            }
+
+            const digits = document.querySelector('#html frame-seq');
+            document.getElementById('add-frame').addEventListener('click', () => {
+                const frame = document.createElement('span');
+                frame.textContent = digits.children.length + 1;
+                digits.append(frame);
+            });
+            document.getElementById('remove-frame').addEventListener('click', () => {
+                if(digits.children.length > 1)
                 {
-                    pauseButton.style = 'background-color: inherit';
-                }
-                fpsValue.value = anim.fps;
-                reverseCheck.checked = anim.reverse;
-                console.log('state changed');
-            });
-
-
-            ['play', 'pause', 'stop', 'loop', 'ended', 'buffering', 'buffered'].forEach(type => {
-                anim.addEventListener(type, () => console.log(type, anim.currentFrame));
-            });
-
-
-            firstframeButton.addEventListener('click', () => {
-                anim.gotoAndPause(1);
-            });
-            prevframeButton.addEventListener('click', () => {
-                anim.prevFrame();
-            });
-            playrevButton.addEventListener('click', () => {
-                anim.reverse = true;
-                anim.play();
-            });
-            pauseButton.addEventListener('click', () => {
-                if(anim.paused)
-                {
-                    anim.play();
-                }
-                else
-                {
-                    anim.pause();
+                    digits.lastElementChild.remove();
                 }
             });
-            playButton.addEventListener('click', () => {
-                anim.reverse = false;
-                anim.play();
-            });
-            nextframeButton.addEventListener('click', () => {
-                anim.nextFrame();
-            });
-            lastframeButton.addEventListener('click', () => {
-                anim.gotoAndPause(anim.totalFrames);
-            });
-            stopButton.addEventListener('click', () => {
-                anim.stop();
-            });
 
-            fpsValue.addEventListener('change', () => {
-                anim.fps = fpsValue.value;
-            });
-            
-            loopCheck.addEventListener('change', () => {
-                anim.loop = loopCheck.checked;
-            });
-            reverseCheck.addEventListener('change', () => {
-                //anim.reverse = reverseCheck.checked;
-                if(reverseCheck.checked) anim.setAttribute('reverse', '');
-                else anim.removeAttribute('reverse');
-            });
-            document.getElementById('sorting-select').addEventListener('change', event => {
-                anim.dataset.sorting = event.target.value;
-            });
-            document.getElementById('fit-select').addEventListener('change', event => {
-                document.getElementById('test-fit').fit = event.target.value;
-            });
-            document.getElementById('shuffle-button').addEventListener('click', () => {
-                const frames = [...anim.children];
+            document.getElementById('shuffle').addEventListener('click', () => {
+                const seq = document.querySelector('#sort-frame frame-seq');
+                const frames = [...seq.children];
                 while(frames.length)
                 {
-                    anim.append(...frames.splice(Math.floor(Math.random() * frames.length), 1));
+                    seq.append(...frames.splice(Math.floor(Math.random() * frames.length), 1));
                 }
-            });
-            pingpongCheck.addEventListener('change', () => {
-                anim.pingpong = pingpongCheck.checked;
             });
         </script>
     </body>

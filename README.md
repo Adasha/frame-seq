@@ -3,7 +3,7 @@ A declarative, framework-agnostic element for nested image sequences.
 
 Early alpha.
 
-Not a lot of demo stuff yet, but there is my [basic test suite](http://lab.adasha.com/frame-seq).
+See the [examples](http://lab.adasha.com/frame-seq).
 
 This component provides a drop-in HTML element that doesn't require building. For a pure JS alternative, see [fast-image-sequence](https://github.com/mediamonks/fast-image-sequence)
 
@@ -23,7 +23,6 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 * fitting frames of different sizes to one size
 
 ### TBD before v1 ([milestone](https://github.com/Adasha/frame-seq/milestone/1))
-- improved test suite ([#25](https://github.com/Adasha/frame-seq/issues/25))
 - improved documentation ([#26](https://github.com/Adasha/frame-seq/issues/26))
 
 
@@ -219,7 +218,7 @@ Requires Node 20+ (see `.nvmrc`).
 
 ```sh
 npm install
-npm run dev     # serve the repo with live-built dist at http://localhost:8000/tests/suite.html (or player.html)
+npm run dev     # serve the repo with live-built dist at http://localhost:8000/tests/suite.html
 npm test        # unit tests (Vitest + jsdom)
 npm run lint    # ESLint
 npm run build   # write both elements to dist/, each with a minified build and source map
