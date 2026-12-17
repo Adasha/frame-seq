@@ -117,14 +117,14 @@ describe('<frame-seq>', () => {
         expect(visible.map(child => child.textContent)).toEqual(['3']);
     });
 
-    it('tracks playback state through pause, resume and stop', () => {
+    it('tracks playback state through pause, play and stop', () => {
         const el = mount();
         const states = [];
         el.addEventListener('stateChanged', () => states.push(el.playing ? 'playing' : el.paused ? 'paused' : 'stopped'));
 
         el.play();
         el.pause();
-        el.resume();
+        el.play();
         el.stop();
 
         expect(states).toEqual(['playing', 'paused', 'playing', 'stopped']);
@@ -179,6 +179,16 @@ describe('<frame-seq>', () => {
             el.gotoAndPause(end);
             el.play();
             expect(el.currentFrame).toBe(start);
+        });
+
+        it('is the only one to start again from the end, not gotoAndPlay()', () => {
+            vi.useFakeTimers();
+            const el = mount('fps="10"');
+            el.gotoAndPlay(5);
+            expect(el.currentFrame).toBe(5);
+            vi.advanceTimersByTime(120);
+            expect(el.paused).toBe(true);
+            expect(el.currentFrame).toBe(5);
         });
 
         it('starts from the first frame after stop()', () => {
@@ -266,11 +276,11 @@ describe('<frame-seq>', () => {
             expect(el.paused).toBe(true);
         });
 
-        it('keeps its direction through pause and resume', () => {
+        it('keeps its direction through pause and play', () => {
             const el = mount('fps="10" pingpong', 4);
             expect(record(el, 4)).toEqual([1, 2, 3, 4, 3]);
             el.pause();
-            el.resume();
+            el.play();
             expect(sample(el, 2)).toEqual([3, 2, 1]);
         });
 
@@ -281,15 +291,15 @@ describe('<frame-seq>', () => {
             expect(record(el, 2)).toEqual([1, 2, 3]);
             vi.advanceTimersByTime(200);
             el.stop();
-            el.resume();
+            el.play();
             expect(sample(el, 2)).toEqual([1, 2, 3]);
         });
 
-        it('makes another trip when resumed after finishing', () => {
+        it('makes another trip when played after finishing', () => {
             const el = mount('fps="10" pingpong', 3);
             record(el, 5);
             expect(el.paused).toBe(true);
-            el.resume();
+            el.play();
             expect(sample(el, 4)).toEqual([1, 2, 3, 2, 1]);
         });
 
@@ -340,7 +350,7 @@ describe('<frame-seq>', () => {
             const events = log(el);
             el.play();
             el.pause();
-            el.resume();
+            el.play();
             el.stop();
             expect(events).toEqual(['play@1', 'pause@1', 'play@1', 'stop@1']);
         });
@@ -864,7 +874,7 @@ describe('<frame-seq>', () => {
             await vi.advanceTimersByTimeAsync(500);
             expect(el.paused).toBe(true);
             expect(el.buffering).toBe(false);
-            el.resume();
+            el.play();
             await vi.advanceTimersByTimeAsync(500);
             expect(el.buffering).toBe(true);
             el.stop();

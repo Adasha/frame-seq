@@ -55,7 +55,7 @@ describe('<frame-seq-player>', () => {
         expect(play.getAttribute('aria-label')).toBe('Pause');
         play.click();
         expect(seq.paused).toBe(true);
-        seq.resume();
+        seq.play();
         expect(play.getAttribute('aria-label')).toBe('Pause');
     });
 
@@ -170,6 +170,13 @@ describe('<frame-seq-player>', () => {
         (type === 'change' ? scrubber : window).dispatchEvent(new Event(type));
         expect(seq.playing).toBe(true);
         expect(seq.currentFrame).toBe(4);
+    });
+
+    it('does not start again when the scrubber is let go at the end', () => {
+        const { seq, scrubber } = mount('autoplay');
+        drag(scrubber, 5);
+        scrubber.dispatchEvent(new Event('change'));
+        expect(seq.currentFrame).toBe(5);
     });
 
     it('stays paused after scrubbing while paused', () => {

@@ -305,15 +305,6 @@
       this.#setState("paused");
     }
     /**
-     * Resume playback from the current frame. Unlike play(), doesn't start again from the end.
-     */
-    resume() {
-      this.#canAutoplay = false;
-      this.#atStart = false;
-      this.#startPlayback();
-      this.#setState("playing");
-    }
-    /**
      * Stop playback and return to the first frame, or the last frame if 'reverse' is set.
      */
     stop() {
@@ -326,12 +317,14 @@
       this.#setState("stopped");
     }
     /**
-     * Go to a specific frame and resume playback from there.
+     * Go to a specific frame and play on from there. Unlike play(), doesn't start again from the end.
      * @param {number} frame
      */
     gotoAndPlay(frame) {
       this.currentFrame = frame;
-      this.resume();
+      this.#canAutoplay = false;
+      this.#startPlayback();
+      this.#setState("playing");
     }
     /**
      * Go to a specific frame and pause playback.
@@ -993,7 +986,7 @@
       if (this.#hold) {
         this.#hold.abort();
         this.#hold = null;
-        this.#seq.resume();
+        this.#seq.gotoAndPlay(this.#seq.currentFrame);
       }
     }
     #update() {
