@@ -24,6 +24,9 @@ function mount(attrs = '', frames = 5)
         loop: part('loop-button'),
         scrubber: part('scrubber'),
         counter: part('counter'),
+        advanced: part('advanced'),
+        fps: part('fps'),
+        part,
     };
 }
 
@@ -90,6 +93,61 @@ describe('<frame-seq-player>', () => {
         expect(loop.getAttribute('aria-pressed')).toBe('true');
         seq.loop = false;
         expect(loop.getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('shows the advanced controls only when asked', () => {
+        const { player, advanced } = mount();
+        expect(advanced.hidden).toBe(true);
+        player.advanced = true;
+        expect(player.hasAttribute('advanced')).toBe(true);
+        expect(advanced.hidden).toBe(false);
+        player.removeAttribute('advanced');
+        expect(advanced.hidden).toBe(true);
+    });
+
+    it('skips to the first and last frames, pausing playback', () => {
+        const { seq, part } = mount('autoplay loop reverse');
+        part('first-button').click();
+        expect(seq.currentFrame).toBe(1);
+        expect(seq.paused).toBe(true);
+        part('last-button').click();
+        expect(seq.currentFrame).toBe(5);
+    });
+
+    it.each(['reverse', 'pingpong'])('toggles %s and follows the attribute', property => {
+        const { seq, part } = mount();
+        const button = part(`${property}-button`);
+        button.click();
+        expect(seq[property]).toBe(true);
+        expect(button.getAttribute('aria-pressed')).toBe('true');
+        seq[property] = false;
+        expect(button.getAttribute('aria-pressed')).toBe('false');
+    });
+
+    it('sets the frame rate and follows the attribute', () => {
+        const { seq, fps } = mount('fps="12"');
+        expect(fps.value).toBe('12');
+        fps.value = '23.976';
+        fps.dispatchEvent(new Event('change'));
+        expect(seq.fps).toBe(23.976);
+        seq.fps = 8;
+        expect(fps.value).toBe('8');
+    });
+
+    it.each(['', '0', '-5'])('goes back to the current frame rate if given "%s"', value => {
+        const { seq, fps } = mount('fps="12"');
+        fps.value = value;
+        fps.dispatchEvent(new Event('change'));
+        expect(seq.fps).toBe(12);
+        expect(fps.value).toBe('12');
+    });
+
+    it('does not overwrite a frame rate being typed during playback', async () => {
+        const { seq, fps } = mount('fps="12" autoplay loop');
+        fps.value = '2';
+        seq.currentFrame = 3;
+        await nextFrame();
+        expect(fps.value).toBe('2');
     });
 
     it('shows the position', async () => {

@@ -12,13 +12,19 @@ const STYLES = `
     ::slotted(frame-seq) { align-self: center; }
 
     [part=controls] {
-        display: flex;
-        align-items: center;
-        gap: 2px;
+        display: grid;
+        gap: 4px;
         padding: 4px;
         font: 0.8125rem/1 system-ui, sans-serif;
         background: color-mix(in srgb, currentColor 10%, transparent);
     }
+    .row {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+    }
+    [part=advanced] { flex-wrap: wrap; }
+    [part=advanced][hidden] { display: none; }
     button {
         display: grid;
         place-items: center;
@@ -30,12 +36,14 @@ const STYLES = `
         border-radius: 4px;
         background: none;
         color: inherit;
+        font: inherit;
         cursor: pointer;
     }
     button[aria-pressed=true] {
         background: color-mix(in srgb, currentColor 20%, transparent);
         box-shadow: inset 0 0 0 1px currentColor;
     }
+    button.text { padding-inline: 8px; }
     button:disabled { opacity: 0.4; cursor: default; }
     @media (hover: hover) {
         button:not(:disabled):hover { background: color-mix(in srgb, currentColor 20%, transparent); }
@@ -46,12 +54,20 @@ const STYLES = `
     :is(button, input):focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
     svg { width: 20px; height: 20px; fill: currentColor; }
 
-    input {
+    [part=scrubber] {
         flex: 1;
         width: 0;
         min-width: 48px;
         margin: 0 6px;
         accent-color: var(--frame-seq-accent, auto);
+    }
+    label { margin-inline-start: auto; padding-inline: 4px; }
+    [part=fps] {
+        box-sizing: border-box;
+        width: 4.5em;
+        min-height: 28px;
+        margin-inline-end: 4px;
+        font: inherit;
     }
     output {
         flex: none;
@@ -66,8 +82,11 @@ const ICONS = {
     play: 'M7 4v16l13-8z',
     pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
     stop: 'M5 5h14v14H5z',
-    prev: 'M5 5h3v14H5zM20 5v14l-10-7z',
-    next: 'M16 5h3v14h-3zM4 5v14l10-7z',
+    // The bar is behind the arrow to step, as in editing software, and in front of it to skip to an end.
+    prev: 'M13 5v14l-9-7zM16 5h3v14h-3z',
+    next: 'M11 5v14l9-7zM5 5h3v14H5z',
+    first: 'M5 5h3v14H5zM20 5v14l-10-7z',
+    last: 'M16 5h3v14h-3zM4 5v14l10-7z',
     loop: 'M7 7h10v3l4-4-4-4v3H5v6h2zM17 17H7v-3l-4 4 4 4v-3h12v-6h-2z',
 };
 
@@ -76,10 +95,14 @@ const ICONS = {
 /**
  * Adds player controls to the <frame-seq> nested directly inside it. Experimental.
  *
+ * The 'advanced' attribute adds a second row of controls, intended for animators.
+ *
  * Only uses the public API of <frame-seq>, which keeps all the playback settings and state.
  */
 class HTMLFrameSeqPlayerElement extends HTMLElement
 {
+    static observedAttributes = ['advanced'];
+
     /** The <frame-seq> being controlled, if there is one. */
     #seq = null;
     /** Removes the listeners on the current <frame-seq>. */
@@ -89,9 +112,14 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
 
     #controls;
     #playButton;
-    #loopButton;
     #scrubber;
     #counter;
+    #advancedRow;
+    #fpsInput;
+    /** The frame rate last written to the input, so that updates don't overwrite typing. */
+    #shownFps = null;
+    /** Toggle buttons, by the <frame-seq> property they control. */
+    #toggles = new Map();
 
 
 
@@ -116,7 +144,8 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         const stopButton = this.#createButton('stop', 'Stop', () => this.#seq.stop());
         const prevButton = this.#createButton('prev', 'Previous frame', () => this.#step(-1));
         const nextButton = this.#createButton('next', 'Next frame', () => this.#step(1));
-        this.#loopButton = this.#createButton('loop', 'Loop', () => { this.#seq.loop = !this.#seq.loop; });
+        const loopButton = this.#createButton('loop', 'Loop', () => this.#toggle('loop'));
+        this.#toggles.set('loop', loopButton);
 
         this.#scrubber = document.createElement('input');
         this.#scrubber.type = 'range';
@@ -131,13 +160,49 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         this.#counter.part = 'counter';
         this.#counter.setAttribute('aria-live', 'off');
 
-        this.#controls.append(this.#playButton, stopButton, prevButton, nextButton, this.#scrubber, this.#counter, this.#loopButton);
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.append(this.#playButton, stopButton, prevButton, nextButton, this.#scrubber, this.#counter, loopButton);
+
+        this.#advancedRow = document.createElement('div');
+        this.#advancedRow.className = 'row';
+        this.#advancedRow.part = 'advanced';
+        this.#advancedRow.hidden = true;
+        this.#advancedRow.append(
+            this.#createButton('first', 'First frame', () => this.#seq.gotoAndPause(1)),
+            this.#createButton('last', 'Last frame', () => this.#seq.gotoAndPause(this.#seq.totalFrames)),
+            this.#createTextToggle('reverse', 'Reverse'),
+            this.#createTextToggle('pingpong', 'Ping-pong'),
+            this.#createFpsField(),
+        );
+
+        this.#controls.append(row, this.#advancedRow);
         shadow.append(slot, this.#controls);
     }
 
 
 
+    // PROPERTIES
+
+    /** Whether to show the advanced controls. */
+    get advanced()
+    {
+        return this.hasAttribute('advanced');
+    }
+
+    set advanced(value)
+    {
+        this.toggleAttribute('advanced', !!value);
+    }
+
+
+
     // LIFECYCLE
+
+    attributeChangedCallback()
+    {
+        this.#advancedRow.hidden = !this.advanced;
+    }
 
     connectedCallback()
     {
@@ -165,6 +230,33 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         this.#label(button, icon, label);
         button.addEventListener('click', onClick);
         return button;
+    }
+
+    #createTextToggle(property, label)
+    {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'text';
+        button.part = `button ${property}-button`;
+        button.textContent = label;
+        button.addEventListener('click', () => this.#toggle(property));
+        this.#toggles.set(property, button);
+        return button;
+    }
+
+    #createFpsField()
+    {
+        this.#fpsInput = document.createElement('input');
+        this.#fpsInput.type = 'number';
+        this.#fpsInput.min = '1';
+        this.#fpsInput.step = 'any';
+        this.#fpsInput.part = 'fps';
+        this.#fpsInput.setAttribute('aria-label', 'Frames per second (fps)');
+        this.#fpsInput.addEventListener('change', () => this.#setFps());
+
+        const label = document.createElement('label');
+        label.append(this.#fpsInput, 'fps');
+        return label;
     }
 
     #label(button, icon, label)
@@ -214,6 +306,23 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         {
             seq.play();
         }
+    }
+
+    #toggle(property)
+    {
+        this.#seq[property] = !this.#seq[property];
+    }
+
+    #setFps()
+    {
+        const fps = this.#fpsInput.valueAsNumber;
+        // Show the actual rate again if what was typed can't be used.
+        this.#shownFps = null;
+        if(fps > 0)
+        {
+            this.#seq.fps = fps;
+        }
+        this.#update();
     }
 
     /** Step through the frames, which pauses playback. */
@@ -275,7 +384,16 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         // The pause caused by scrubbing is temporary, so don't show it.
         const playing = !!seq?.playing || this.#hold !== null;
         this.#label(this.#playButton, playing ? 'pause' : 'play', playing ? 'Pause' : 'Play');
-        this.#loopButton.setAttribute('aria-pressed', String(!!seq?.loop));
+        for(const [property, button] of this.#toggles)
+        {
+            button.setAttribute('aria-pressed', String(!!seq?.[property]));
+        }
+        const fps = seq?.fps ?? '';
+        if(fps !== this.#shownFps)
+        {
+            this.#shownFps = fps;
+            this.#fpsInput.value = String(fps);
+        }
         this.#controls.classList.toggle('buffering', !!seq?.buffering);
 
         this.#scrubber.max = String(Math.max(1, total));
