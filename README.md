@@ -154,10 +154,10 @@ All attributes are also expressed as properties (`data-sorting` as the standard 
 
 These methods will almost certainly be thinned out in a future version.
 
-- `play()`
+- `play()` - Plays from the current frame, as with `<video>`. At the end, starts again from the beginning. Does nothing during playback.
 - `pause()`
-- `resume()`
-- `stop()`
+- `resume()` - Like `play()`, but doesn't start again from the end.
+- `stop()` - Stops and returns to the beginning. Call `stop()` then `play()` to restart.
 - `gotoAndPlay(frame)`
 - `gotoAndPause(frame)`
 - `nextFrame()`
@@ -178,7 +178,7 @@ These methods will almost certainly be thinned out in a future version.
 - `enterFrame` - At the beginning of each redraw.
 - `loaded` - When preloading has finished (only fires with `preload`).
 
-`play`, `pause` and `stop` only fire when the state actually changes, so calling `play()` during playback restarts it without another `play` event. Events don't bubble.
+`play`, `pause` and `stop` only fire when the state actually changes, so calling `play()` during playback doesn't fire another `play` event. Events don't bubble.
 
 ```js
 const seq = document.querySelector('frame-seq');
