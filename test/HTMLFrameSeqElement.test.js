@@ -573,6 +573,78 @@ describe('<frame-seq>', () => {
         });
     });
 
+    describe('control before playback is ready', () => {
+        let finishLoading;
+
+        beforeEach(() => {
+            const decoding = new Promise(resolve => { finishLoading = resolve; });
+            HTMLImageElement.prototype.decode = () => decoding;
+        });
+
+        afterEach(() => {
+            document.body.innerHTML = '';
+            delete HTMLImageElement.prototype.decode;
+        });
+
+        function mountPreload(attrs = '')
+        {
+            document.body.innerHTML = `<frame-seq src="f[1-5].png" preload ${attrs}></frame-seq>`;
+            return document.querySelector('frame-seq');
+        }
+
+        async function load(el)
+        {
+            finishLoading();
+            await vi.waitFor(() => expect(el.loaded).toBe(true));
+            await Promise.resolve();
+        }
+
+        it('keeps playing if played while preloading', async () => {
+            const el = mountPreload();
+            el.play();
+            await load(el);
+            expect(el.playing).toBe(true);
+        });
+
+        it('keeps the frame if moved while preloading', async () => {
+            const el = mountPreload();
+            el.currentFrame = 3;
+            await load(el);
+            expect(el.currentFrame).toBe(3);
+            expect(el.stopped).toBe(true);
+        });
+
+        it('autoplays after preloading, unless paused or stopped meanwhile', async () => {
+            const el = mountPreload('autoplay');
+            expect(el.playing).toBe(false);
+            await load(el);
+            expect(el.playing).toBe(true);
+
+            for (const action of ['pause', 'stop'])
+            {
+                const other = mountPreload('autoplay');
+                other[action]();
+                await load(other);
+                expect(other.playing).toBe(false);
+            }
+        });
+
+        it('waits at the start, even if it changes while preloading', async () => {
+            const el = mountPreload();
+            el.reverse = true;
+            await load(el);
+            expect(el.currentFrame).toBe(5);
+        });
+
+        it('keeps playing if played before being inserted', () => {
+            const el = document.createElement('frame-seq');
+            el.src = 'f[1-5].png';
+            el.play();
+            document.body.append(el);
+            expect(el.playing).toBe(true);
+        });
+    });
+
     describe('buffering', () => {
         // jsdom doesn't load images, so stand in for the browser's loading and decoding.
         let pending, decoded, saved;

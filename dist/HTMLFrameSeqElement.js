@@ -87,6 +87,10 @@ class HTMLFrameSeqElement extends HTMLElement {
   #elapsed = 0;
   #renderRequest = null;
   #initialised = false;
+  // Whether 'autoplay' still applies: not once playback has been controlled, as with <video>.
+  #canAutoplay = true;
+  // Whether the playhead is waiting at the start, which can move with 'reverse' or the frames.
+  #atStart = true;
   #loaded = false;
   #preloading = null;
   // Whether playback is being held until the upcoming frames are ready.
@@ -126,6 +130,7 @@ class HTMLFrameSeqElement extends HTMLElement {
     if (num < 1 || num > this.totalFrames) {
       console.warn("frame-seq: frame number out of range. Closest value used.");
     }
+    this.#atStart = false;
     this.#seek(num);
   }
   /**
@@ -276,6 +281,8 @@ class HTMLFrameSeqElement extends HTMLElement {
    * Begin playback from the first frame, or the last frame if 'reverse' is set.
    */
   play() {
+    this.#canAutoplay = false;
+    this.#atStart = false;
     this.#returning = false;
     this.#seek(this.#startFrame);
     this.#startPlayback();
@@ -285,6 +292,7 @@ class HTMLFrameSeqElement extends HTMLElement {
    * Pause playback at the current frame.
    */
   pause() {
+    this.#canAutoplay = false;
     this.#stopPlayback();
     this.#buffering = false;
     this.#setState("paused");
@@ -293,6 +301,8 @@ class HTMLFrameSeqElement extends HTMLElement {
    * Resume playback from the current frame.
    */
   resume() {
+    this.#canAutoplay = false;
+    this.#atStart = false;
     this.#startPlayback();
     this.#setState("playing");
   }
@@ -300,9 +310,11 @@ class HTMLFrameSeqElement extends HTMLElement {
    * Stop playback and return to the first frame, or the last frame if 'reverse' is set.
    */
   stop() {
+    this.#canAutoplay = false;
     this.#stopPlayback();
     this.#buffering = false;
     this.#returning = false;
+    this.#atStart = true;
     this.#seek(this.#startFrame);
     this.#setState("stopped");
   }
@@ -326,12 +338,14 @@ class HTMLFrameSeqElement extends HTMLElement {
    * Advance by one frame.
    */
   nextFrame() {
+    this.#atStart = false;
     this.#seek(this.#currentFrame + 1);
   }
   /**
    * Go back one frame.
    */
   prevFrame() {
+    this.#atStart = false;
     this.#seek(this.#currentFrame - 1);
   }
   // LIFECYCLE
@@ -344,14 +358,20 @@ class HTMLFrameSeqElement extends HTMLElement {
       return;
     }
     this.#initialised = true;
+    if (this.playing) {
+      this.#startPlayback();
+    } else if (this.#atStart) {
+      this.#seek(this.#startFrame);
+    }
     if (this.preload) {
       this.#preloadFrames().then(() => {
-        if (this.isConnected) {
-          this.#start();
+        if (this.#atStart) {
+          this.#seek(this.#startFrame);
         }
+        this.#autoplay();
       });
     } else {
-      this.#start();
+      this.#autoplay();
     }
     this.#render();
   }
@@ -438,11 +458,9 @@ class HTMLFrameSeqElement extends HTMLElement {
   get #startFrame() {
     return this.reverse ? this.totalFrames : 1;
   }
-  #start() {
-    if (this.autoplay) {
+  #autoplay() {
+    if (this.autoplay && this.#canAutoplay && this.isConnected) {
       this.play();
-    } else {
-      this.stop();
     }
   }
   /**
