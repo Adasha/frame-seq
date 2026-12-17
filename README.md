@@ -109,20 +109,31 @@ if(matchMedia('(prefers-reduced-motion: reduce)').matches)
 
 ### Attributes
 
-- `src` - A filename pattern containing one number range, up to 10,000 frames. Its images are used instead of any nested elements. If the pattern isn't valid, a warning is logged and the nested elements are used.
-- `fps` - Playback speed (frames-per-second). Default 15; invalid or non-positive values fall back to the default.
-- `autoplay` - Boolean: Begin playback as soon as element is rendered, unless your script has already played, paused or stopped it.
-- `reverse` - Boolean: Playback is in opposite direction.
-- `pingpong` - Boolean: Playback turns around at the end and returns to where it started. Plays there and back once, or continuously with `loop`. Combine with `reverse` to start from the last frame.
-- `loop` - Boolean: Playback automatically loops (regardless of direction).
-- `width`, `height` - The size of the element, in pixels (`320`) or as a percentage (`50%`). Frames are scaled to fit. See [Frame sizes](#frame-sizes).
-- `fit` - How images are scaled to the element's size: `contain` (default), `cover`, `fill`, `none` or `scale-down`, as in CSS [`object-fit`](https://developer.mozilla.org/en-US/docs/Web/CSS/object-fit).
-- `preload` - Boolean: Decodes all frames before playback starts. With `autoplay`, playback begins once the frames are ready.
-- `buffer` - How many upcoming frames to decode ahead during playback. Default 10; `0` turns buffering off, and invalid values fall back to the default. See [Buffering](#buffering).
-- `data-sorting` - The order of the frames:
-  - `default` - The order of the HTML. Also used if the value is missing or unknown.
-  - `frame` - By image filename, comparing numbers by value (`walk2.png` comes before `walk10.png`). Folders and query strings are ignored. A frame that isn't an image uses the first `<img>` inside it; frames without a filename go last.
-  - `reverse` - The reverse order of the HTML. Unlike the `reverse` attribute, this changes the frame numbers rather than the playback direction, so using both plays in HTML order.
+Boolean attributes are off unless present.
+
+| Attribute | Default | Description |
+|---|---|---|
+| `src` | | A filename pattern containing one number range, up to 10,000 frames. Its images are used instead of any nested elements. If the pattern isn't valid, a warning is logged and the nested elements are used. See [Filename patterns](#filename-patterns). |
+| `fps` | `15` | Playback speed (frames-per-second). Invalid or non-positive values fall back to the default. |
+| `autoplay` | off | Boolean: Begin playback as soon as element is rendered, unless your script has already played, paused or stopped it. |
+| `reverse` | off | Boolean: Playback is in opposite direction. |
+| `pingpong` | off | Boolean: Playback turns around at the end and returns to where it started. Plays there and back once, or continuously with `loop`. Combine with `reverse` to start from the last frame. |
+| `loop` | off | Boolean: Playback automatically loops (regardless of direction). |
+| `width`, `height` | | The size of the element, in pixels (`320`) or as a percentage (`50%`). Frames are scaled to fit. Without either, each frame keeps its own size. See [Frame sizes](#frame-sizes). |
+| `fit` | `contain` | How images are scaled to the element's size: `contain`, `cover`, `fill`, `none` or `scale-down`, as in CSS [`object-fit`](https://developer.mozilla.org/en-US/docs/Web/CSS/object-fit). |
+| `preload` | off | Boolean: Decodes all frames before playback starts. With `autoplay`, playback begins once the frames are ready. |
+| `buffer` | `10` | How many upcoming frames to decode ahead during playback. `0` turns buffering off, and invalid values fall back to the default. See [Buffering](#buffering). |
+| `data-sorting` | `default` | The order of the frames: `default`, `frame` or `reverse`. See [Frame order](#frame-order). |
+
+
+
+### Frame order
+
+`data-sorting` sets the order of the frames:
+
+- `default` - The order of the HTML. Also used if the value is missing or unknown.
+- `frame` - By image filename, comparing numbers by value (`walk2.png` comes before `walk10.png`). Folders and query strings are ignored. A frame that isn't an image uses the first `<img>` inside it; frames without a filename go last.
+- `reverse` - The reverse order of the HTML. Unlike the `reverse` attribute, this changes the frame numbers rather than the playback direction, so using both plays in HTML order.
 
 
 
