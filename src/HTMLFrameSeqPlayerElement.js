@@ -209,18 +209,10 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         if(seq.playing)
         {
             seq.pause();
-            return;
-        }
-
-        // resume() has nowhere to go from the final frame, so start again.
-        const finalFrame = seq.reverse ? 1 : seq.totalFrames;
-        if(!seq.loop && !seq.pingpong && seq.currentFrame === finalFrame)
-        {
-            seq.play();
         }
         else
         {
-            seq.resume();
+            seq.play();
         }
     }
 
