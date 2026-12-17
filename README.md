@@ -1,66 +1,80 @@
 # frame-seq
-A declarative, framework-agnostic element for nested image sequences.
+A declarative, framework-agnostic element for nested image sequences. Alpha.
 
-Early alpha.
-
-See the [examples](http://lab.adasha.com/frame-seq).
+See the [examples](https://lab.adasha.com/components/frame-seq/).
 
 This component provides a drop-in HTML element that doesn't require building. For a pure JS alternative, see [fast-image-sequence](https://github.com/mediamonks/fast-image-sequence)
 
 ## Features
 
-### Current
-* playback of any nested elements in sequence
-* numbered image sequences from a filename pattern
-* playback direction control
-* autoplay
-* looping
-* pingpong playback
-* fps control
-* playback events
-* frame sorting
-* buffering of upcoming frames
-* fitting frames of different sizes to one size
+* plays any nested elements in sequence, or a numbered image sequence from a filename pattern
+* direction, looping, ping-pong and frame rate
+* buffering and preloading
+* fits frames of different sizes to one size
+* sorts frames by filename
+* methods and events for controlling it from your own scripts
+* optional [player controls](#player-controls), with an advanced mode for animators
 
-### TBD before v1 ([milestone](https://github.com/Adasha/frame-seq/milestone/1))
-- improved documentation ([#26](https://github.com/Adasha/frame-seq/issues/26))
+[Planned](https://github.com/Adasha/frame-seq/milestone/2) after v1: onion skinning ([#14](https://github.com/Adasha/frame-seq/issues/14)), sprite sheets ([#16](https://github.com/Adasha/frame-seq/issues/16)) and video frames ([#17](https://github.com/Adasha/frame-seq/issues/17)).
 
 
-### Post v1 ([milestone](https://github.com/Adasha/frame-seq/milestone/2))
-- onion skinning ([#14](https://github.com/Adasha/frame-seq/issues/14))
-- sprite sheets ([#16](https://github.com/Adasha/frame-seq/issues/16))
-- video frames ([#17](https://github.com/Adasha/frame-seq/issues/17))
 
+## Getting started
+
+Download a file from [`dist`](dist) and add it to your page:
+
+```HTML
+<script src="HTMLFrameSeqElement.min.js"></script>
+```
+
+| File | Contains |
+|---|---|
+| `HTMLFrameSeqElement.min.js` | `<frame-seq>`, without any controls |
+| `HTMLFrameSeqPlayerElement.min.js` | `<frame-seq>` and `<frame-seq-player>`, which adds [controls](#player-controls) |
+
+Each also has an unminified version, without `.min`.
+
+Or, if you use a bundler, install it from npm and import the one you need. Import it in the browser only, not during server rendering.
+
+```sh
+npm install frame-seq
+```
+
+```js
+import 'frame-seq';        // <frame-seq>
+import 'frame-seq/player'; // <frame-seq> and <frame-seq-player>
+```
+
+> The version currently on npm (0.2.1-a) is older than this page and doesn't include the player. Until the next release, use the files in `dist`.
+
+Then nest your frames inside a `<frame-seq>`:
+
+```HTML
+<frame-seq fps="12" autoplay loop>
+    <img src="walk/walk0001.png" alt="">
+    <img src="walk/walk0002.png" alt="">
+    <img src="walk/walk0003.png" alt="">
+    <img src="walk/walk0004.png" alt="">
+</frame-seq>
+```
+
+Or, for a numbered image sequence, give a filename pattern. This plays `walk/walk0001.png` to `walk/walk0008.png`:
+
+```HTML
+<frame-seq src="walk/walk[0001-0008].png" fps="12" autoplay loop></frame-seq>
+```
 
 
 
 ## Usage
 
-To use, embed JS file in `dist` and add the `<frame-seq>` element to your HTML. Any elements nested inside will be played back in order of the HTML, unless `data-sorting` is set. Frames stay in the page DOM (they are projected through a slot), so they can be styled with ordinary CSS and added or removed at any time.
+### Nested frames
 
-
-```HTML
-<frame-seq>
-    <img src="imgseq01.jpg" ... >
-    <img src="imgseq02.jpg" ... >
-    <img src="imgseq03.jpg" ... >
-    <img src="imgseq04.jpg" ... >
-    <img src="imgseq05.jpg" ... >
-    <img src="imgseq06.jpg" ... >
-    <img src="imgseq07.jpg" ... >
-    <img src="imgseq08.jpg" ... >
-    <img src="imgseq09.jpg" ... >
-    <img src="imgseq10.jpg" ... >
-</frame-seq>
-```
+Frames can be any elements, not just images. They play in the order of the HTML, unless `data-sorting` is set. They stay in the page DOM (they are projected through a slot), so you can style them with ordinary CSS, and add or remove them at any time.
 
 
 
-For a numbered image sequence, you can give a filename pattern instead of listing every frame. This plays `walk/walk0001.png` to `walk/walk0008.png`:
-
-```HTML
-<frame-seq src="walk/walk[0001-0008].png"></frame-seq>
-```
+### Filename patterns
 
 The range includes both ends. Numbers are zero-padded if either end is (`[01-10]` gives `01`, `02`… but `[1-10]` gives `1`, `2`…), and can count down (`[8-1]`).
 
@@ -70,7 +84,26 @@ These images are created inside the element's shadow DOM, so style them with `::
 frame-seq::part(frame) { border-radius: 8px; }
 ```
 
-They have empty `alt` text. If the animation conveys something, describe it on the element itself: `<frame-seq role="img" aria-label="A person walking" ... >`.
+
+
+### Accessibility
+
+If the animation conveys something, describe it on the element itself, and leave the `alt` text of the frames empty. Images created from a filename pattern already have empty `alt` text.
+
+```HTML
+<frame-seq role="img" aria-label="A person walking" src="walk/walk[0001-0008].png"></frame-seq>
+```
+
+If it plays automatically for more than five seconds alongside other content, give people a way to pause it, such as the [player controls](#player-controls).
+
+`autoplay` doesn't take account of the system's reduced motion setting. To respect it, pause the animation yourself:
+
+```js
+if(matchMedia('(prefers-reduced-motion: reduce)').matches)
+{
+    document.querySelectorAll('frame-seq').forEach(seq => seq.pause());
+}
+```
 
 
 
@@ -78,7 +111,7 @@ They have empty `alt` text. If the animation conveys something, describe it on t
 
 - `src` - A filename pattern containing one number range, up to 10,000 frames. Its images are used instead of any nested elements. If the pattern isn't valid, a warning is logged and the nested elements are used.
 - `fps` - Playback speed (frames-per-second). Default 15; invalid or non-positive values fall back to the default.
-- `autoplay` - Boolean: Begin playback as soon as element is rendered.
+- `autoplay` - Boolean: Begin playback as soon as element is rendered, unless your script has already played, paused or stopped it.
 - `reverse` - Boolean: Playback is in opposite direction.
 - `pingpong` - Boolean: Playback turns around at the end and returns to where it started. Plays there and back once, or continuously with `loop`. Combine with `reverse` to start from the last frame.
 - `loop` - Boolean: Playback automatically loops (regardless of direction).
@@ -151,15 +184,12 @@ All attributes are also expressed as properties (`data-sorting` as the standard 
 
 ### Methods
 
-These methods will almost certainly be thinned out in a future version.
-
 - `play()` - Plays from the current frame, as with `<video>`. At the end, starts again from the beginning. Does nothing during playback.
-- `pause()`
+- `pause()` - Pauses on the current frame.
 - `stop()` - Stops and returns to the beginning. Call `stop()` then `play()` to restart.
 - `gotoAndPlay(frame)` - Plays on from the given frame. Unlike `play()`, doesn't start again if that is the end.
-- `gotoAndPause(frame)`
-- `nextFrame()`
-- `prevFrame()`
+- `gotoAndPause(frame)` - Goes to the given frame and pauses there.
+- `nextFrame()`, `prevFrame()` - Moves by one frame, stopping at either end. Doesn't pause playback.
 
 
 
@@ -186,9 +216,9 @@ seq.addEventListener('ended', () => console.log('finished'));
 
 
 
-## Player controls (experimental)
+## Player controls
 
-For an animation with controls, use `dist/HTMLFrameSeqPlayerElement.js` instead and wrap the element in a `<frame-seq-player>`. The file includes `<frame-seq>`, so you only need the one script.
+For an animation with controls, wrap it in a `<frame-seq-player>`. This needs the player's file, which includes `<frame-seq>`, so you only need the one script. See [Getting started](#getting-started).
 
 ```HTML
 <frame-seq-player>
@@ -198,7 +228,7 @@ For an animation with controls, use `dist/HTMLFrameSeqPlayerElement.js` instead 
 
 This adds play/pause, stop, previous and next frame, a scrubber, a frame counter and a loop toggle.
 
-Add the `advanced` attribute for a second row of controls, intended for animators: first and last frame, reverse, ping-pong and frame rate.
+Add the `advanced` attribute for a second row of controls, intended for animators: first and last frame, reverse, ping-pong and frame rate. It is also a property, `player.advanced`.
 
 ```HTML
 <frame-seq-player advanced> ... </frame-seq-player>
@@ -207,8 +237,6 @@ Add the `advanced` attribute for a second row of controls, intended for animator
 All settings stay on the `<frame-seq>`, which you can still control from your own scripts. It must be a direct child of the player.
 
 Controls take on the surrounding text colour. Set `--frame-seq-accent` to change the scrubber's colour, or style the parts: `controls`, `button`, `scrubber`, `counter`, `advanced` (the second row) and `fps`. If the `<frame-seq>` has a percentage width, give the player a width too.
-
-This is an early version for evaluation, and may change or be removed.
 
 
 

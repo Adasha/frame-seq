@@ -93,7 +93,7 @@ const ICONS = {
 
 
 /**
- * Adds player controls to the <frame-seq> nested directly inside it. Experimental.
+ * Adds player controls to the <frame-seq> nested directly inside it.
  *
  * The 'advanced' attribute adds a second row of controls, intended for animators.
  *

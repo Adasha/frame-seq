@@ -53,7 +53,7 @@
     "jsdom": "^31.0.1",
     "vitest": "^4.1.12"
   },
-  "homepage": "http://lab.adasha.com/frame-seq",
+  "homepage": "https://lab.adasha.com/components/frame-seq/",
   "repository": {
     "type": "git",
     "url": "https://github.com/Adasha/frame-seq"
