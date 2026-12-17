@@ -181,41 +181,47 @@ Frames with `loading="lazy"` are switched to `eager` as they enter the buffer, b
 
 All attributes are also expressed as properties (`data-sorting` as the standard `dataset.sorting`). Additional properties are:
 
-- `currentFrame` - The current playhead position (starting at 1).
-- `totalFrames` - The total number of frames in the animation (read-only).
-- `duration` - The total running time of the animation, based on the current FPS (read-only). With `pingpong` this covers the trip there and back.
-- `playing` - Boolean: Whether the animation is currently playing (read-only).
-- `paused` - Boolean: Whether the animation is currently paused (read-only).
-- `loaded` - Boolean: Whether preloading has finished (read-only). Always `false` unless `preload` is set.
-- `stopped` - Boolean: Whether the animation is currently stopped (read-only).
-- `buffering` - Boolean: Whether playback is waiting for upcoming frames (read-only). `playing` stays `true` meanwhile.
-- `state` - `'playing'`, `'paused'` or `'stopped'` (read-only).
+| Property | Type | Read-only | Description |
+|---|---|---|---|
+| `currentFrame` | number | No | The current playhead position (starting at 1). |
+| `totalFrames` | number | Yes | The total number of frames in the animation. |
+| `duration` | number | Yes | The total running time of the animation in seconds, based on the current FPS. With `pingpong` this covers the trip there and back. |
+| `playing` | boolean | Yes | Whether the animation is currently playing. |
+| `paused` | boolean | Yes | Whether the animation is currently paused. |
+| `loaded` | boolean | Yes | Whether preloading has finished. Always `false` unless `preload` is set. |
+| `stopped` | boolean | Yes | Whether the animation is currently stopped. |
+| `buffering` | boolean | Yes | Whether playback is waiting for upcoming frames. `playing` stays `true` meanwhile. |
+| `state` | string | Yes | `'playing'`, `'paused'` or `'stopped'`. |
 
 
 
 ### Methods
 
-- `play()` - Plays from the current frame, as with `<video>`. At the end, starts again from the beginning. Does nothing during playback.
-- `pause()` - Pauses on the current frame.
-- `stop()` - Stops and returns to the beginning. Call `stop()` then `play()` to restart.
-- `gotoAndPlay(frame)` - Plays on from the given frame. Unlike `play()`, doesn't start again if that is the end.
-- `gotoAndPause(frame)` - Goes to the given frame and pauses there.
-- `nextFrame()`, `prevFrame()` - Moves by one frame, stopping at either end. Doesn't pause playback.
+| Method | Description |
+|---|---|
+| `play()` | Plays from the current frame, as with `<video>`. At the end, starts again from the beginning. Does nothing during playback. |
+| `pause()` | Pauses on the current frame. |
+| `stop()` | Stops and returns to the beginning. Call `stop()` then `play()` to restart. |
+| `gotoAndPlay(frame)` | Plays on from the given frame. Unlike `play()`, doesn't start again if that is the end. |
+| `gotoAndPause(frame)` | Goes to the given frame and pauses there. |
+| `nextFrame()`, `prevFrame()` | Moves by one frame, stopping at either end. Doesn't pause playback. |
 
 
 
 ### Events
 
-- `play` - When playback starts or resumes.
-- `pause` - When playback pauses, including when it reaches the end.
-- `stop` - When playback is stopped.
-- `loop` - Each time playback returns to its starting frame and begins again (only with `loop`).
-- `ended` - When playback reaches the end by itself, just after `pause`. Never fires with `loop`.
-- `buffering` - When playback has to wait for upcoming frames.
-- `buffered` - When those frames are ready and playback carries on. Doesn't fire if playback is paused or stopped during the wait.
-- `stateChanged` - After `play()`, `pause()` or `stop()`, or when any attribute is modified.
-- `enterFrame` - At the beginning of each redraw.
-- `loaded` - When preloading has finished (only fires with `preload`).
+| Event | Description |
+|---|---|
+| `play` | When playback starts or resumes. |
+| `pause` | When playback pauses, including when it reaches the end. |
+| `stop` | When playback is stopped. |
+| `loop` | Each time playback returns to its starting frame and begins again (only with `loop`). |
+| `ended` | When playback reaches the end by itself, just after `pause`. Never fires with `loop`. |
+| `buffering` | When playback has to wait for upcoming frames. |
+| `buffered` | When those frames are ready and playback carries on. Doesn't fire if playback is paused or stopped during the wait. |
+| `stateChanged` | After `play()`, `pause()` or `stop()`, or when any attribute is modified. |
+| `enterFrame` | At the beginning of each redraw. |
+| `loaded` | When preloading has finished (only fires with `preload`). |
 
 `play`, `pause` and `stop` only fire when the state actually changes, so calling `play()` during playback doesn't fire another `play` event. Events don't bubble.
 
