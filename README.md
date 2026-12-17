@@ -269,3 +269,9 @@ npm run docs    # generate API docs into docs/
 ```
 
 `dist/` is committed so the element can be used straight from the repo; CI fails if it is out of date with `src/`.
+
+
+
+## Licence
+
+[Mozilla Public License 2.0](LICENSE)
