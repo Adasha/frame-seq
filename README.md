@@ -188,16 +188,34 @@ seq.addEventListener('ended', () => console.log('finished'));
 
 
 
+## Player controls (experimental)
+
+For an animation with controls, use `dist/HTMLFrameSeqPlayerElement.js` instead and wrap the element in a `<frame-seq-player>`. The file includes `<frame-seq>`, so you only need the one script.
+
+```HTML
+<frame-seq-player>
+    <frame-seq src="walk/walk[0001-0008].png" width="320" height="320" loop></frame-seq>
+</frame-seq-player>
+```
+
+This adds play/pause, stop, previous and next frame, a scrubber, a frame counter and a loop toggle. All settings stay on the `<frame-seq>`, which you can still control from your own scripts. It must be a direct child of the player.
+
+Controls take on the surrounding text colour. Set `--frame-seq-accent` to change the scrubber's colour, or style the parts: `controls`, `button`, `scrubber` and `counter`. If the `<frame-seq>` has a percentage width, give the player a width too.
+
+This is an early version for evaluation, and may change or be removed.
+
+
+
 ## Development
 
 Requires Node 20+ (see `.nvmrc`).
 
 ```sh
 npm install
-npm run dev     # serve the repo with live-built dist at http://localhost:8000/tests/suite.html
+npm run dev     # serve the repo with live-built dist at http://localhost:8000/tests/suite.html (or player.html)
 npm test        # unit tests (Vitest + jsdom)
 npm run lint    # ESLint
-npm run build   # write dist/HTMLFrameSeqElement.js and a minified build with source map
+npm run build   # write both elements to dist/, each with a minified build and source map
 npm run docs    # generate API docs into docs/
 ```
 

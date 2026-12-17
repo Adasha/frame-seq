@@ -1,0 +1,304 @@
+import './HTMLFrameSeqElement.js';
+
+
+
+const STYLES = `
+    :host {
+        display: inline-flex;
+        flex-direction: column;
+        max-width: 100%;
+    }
+    :host([hidden]) { display: none; }
+    ::slotted(frame-seq) { align-self: center; }
+
+    [part=controls] {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding: 4px;
+        font: 0.8125rem/1 system-ui, sans-serif;
+        background: color-mix(in srgb, currentColor 10%, transparent);
+    }
+    button {
+        display: grid;
+        place-items: center;
+        flex: none;
+        min-width: 32px;
+        min-height: 32px;
+        padding: 0;
+        border: 0;
+        border-radius: 4px;
+        background: none;
+        color: inherit;
+        cursor: pointer;
+    }
+    button[aria-pressed=true] {
+        background: color-mix(in srgb, currentColor 20%, transparent);
+        box-shadow: inset 0 0 0 1px currentColor;
+    }
+    button:disabled { opacity: 0.4; cursor: default; }
+    @media (hover: hover) {
+        button:not(:disabled):hover { background: color-mix(in srgb, currentColor 20%, transparent); }
+    }
+    @media (pointer: coarse) {
+        button { min-width: 44px; min-height: 44px; }
+    }
+    :is(button, input):focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+    svg { width: 20px; height: 20px; fill: currentColor; }
+
+    input {
+        flex: 1;
+        width: 0;
+        min-width: 48px;
+        margin: 0 6px;
+        accent-color: var(--frame-seq-accent, auto);
+    }
+    output {
+        flex: none;
+        padding-inline: 4px;
+        font-variant-numeric: tabular-nums;
+        text-align: end;
+    }
+    .buffering output { opacity: 0.5; }`;
+
+// Drawn on a 24x24 grid.
+const ICONS = {
+    play: 'M7 4v16l13-8z',
+    pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
+    stop: 'M5 5h14v14H5z',
+    prev: 'M5 5h3v14H5zM20 5v14l-10-7z',
+    next: 'M16 5h3v14h-3zM4 5v14l10-7z',
+    loop: 'M7 7h10v3l4-4-4-4v3H5v6h2zM17 17H7v-3l-4 4 4 4v-3h12v-6h-2z',
+};
+
+
+
+/**
+ * Adds player controls to the <frame-seq> nested directly inside it. Experimental.
+ *
+ * Only uses the public API of <frame-seq>, which keeps all the playback settings and state.
+ */
+class HTMLFrameSeqPlayerElement extends HTMLElement
+{
+    /** The <frame-seq> being controlled, if there is one. */
+    #seq = null;
+    /** Removes the listeners on the current <frame-seq>. */
+    #unbind = null;
+    /** While the scrubber is dragged during playback: ends the hold. */
+    #hold = null;
+
+    #controls;
+    #playButton;
+    #loopButton;
+    #scrubber;
+    #counter;
+
+
+
+    constructor()
+    {
+        super();
+
+        const shadow = this.attachShadow({ mode: 'open' });
+        const styles = new CSSStyleSheet();
+        styles.replaceSync(STYLES);
+        shadow.adoptedStyleSheets = [styles];
+
+        const slot = document.createElement('slot');
+        slot.addEventListener('slotchange', () => this.#bind());
+
+        this.#controls = document.createElement('div');
+        this.#controls.part = 'controls';
+        this.#controls.setAttribute('role', 'group');
+        this.#controls.setAttribute('aria-label', 'Animation controls');
+
+        this.#playButton = this.#createButton('play', 'Play', () => this.#togglePlayback());
+        const stopButton = this.#createButton('stop', 'Stop', () => this.#seq.stop());
+        const prevButton = this.#createButton('prev', 'Previous frame', () => this.#step(-1));
+        const nextButton = this.#createButton('next', 'Next frame', () => this.#step(1));
+        this.#loopButton = this.#createButton('loop', 'Loop', () => { this.#seq.loop = !this.#seq.loop; });
+
+        this.#scrubber = document.createElement('input');
+        this.#scrubber.type = 'range';
+        this.#scrubber.min = '1';
+        this.#scrubber.part = 'scrubber';
+        this.#scrubber.setAttribute('aria-label', 'Frame');
+        this.#scrubber.addEventListener('input', () => this.#scrub());
+        this.#scrubber.addEventListener('change', () => this.#release());
+
+        // aria-live is off so that playback isn't announced frame by frame.
+        this.#counter = document.createElement('output');
+        this.#counter.part = 'counter';
+        this.#counter.setAttribute('aria-live', 'off');
+
+        this.#controls.append(this.#playButton, stopButton, prevButton, nextButton, this.#scrubber, this.#counter, this.#loopButton);
+        shadow.append(slot, this.#controls);
+    }
+
+
+
+    // LIFECYCLE
+
+    connectedCallback()
+    {
+        this.#bind();
+    }
+
+    disconnectedCallback()
+    {
+        this.#release();
+        this.#unbind?.();
+        this.#unbind = null;
+        this.#seq = null;
+    }
+
+
+
+    // INTERNAL
+
+    #createButton(icon, label, onClick)
+    {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.part = `button ${icon}-button`;
+        button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg>';
+        this.#label(button, icon, label);
+        button.addEventListener('click', onClick);
+        return button;
+    }
+
+    #label(button, icon, label)
+    {
+        if(button.title === label)
+        {
+            return;
+        }
+        button.querySelector('path').setAttribute('d', ICONS[icon]);
+        button.setAttribute('aria-label', label);
+        button.title = label;
+    }
+
+    /** Follow whichever <frame-seq> is currently nested inside. */
+    #bind()
+    {
+        const seq = this.isConnected ? this.querySelector(':scope > frame-seq') : null;
+        if(seq !== this.#seq)
+        {
+            this.#release();
+            this.#unbind?.();
+            this.#unbind = null;
+            this.#seq = seq;
+
+            if(seq)
+            {
+                // 'stateChanged' also covers attributes, and 'enterFrame' covers seeking and changes to the frames.
+                const listeners = new AbortController();
+                for(const type of ['stateChanged', 'enterFrame', 'buffering', 'buffered'])
+                {
+                    seq.addEventListener(type, () => this.#update(), { signal: listeners.signal });
+                }
+                this.#unbind = () => listeners.abort();
+            }
+        }
+        this.#update();
+    }
+
+    #togglePlayback()
+    {
+        const seq = this.#seq;
+        if(seq.playing)
+        {
+            seq.pause();
+            return;
+        }
+
+        // resume() has nowhere to go from the final frame, so start again.
+        const finalFrame = seq.reverse ? 1 : seq.totalFrames;
+        if(!seq.loop && !seq.pingpong && seq.currentFrame === finalFrame)
+        {
+            seq.play();
+        }
+        else
+        {
+            seq.resume();
+        }
+    }
+
+    /** Step through the frames, which pauses playback. */
+    #step(offset)
+    {
+        this.#seq.pause();
+        if(offset > 0)
+        {
+            this.#seq.nextFrame();
+        }
+        else
+        {
+            this.#seq.prevFrame();
+        }
+    }
+
+    /** Seek to the scrubber's position, holding playback until it is let go. */
+    #scrub()
+    {
+        const seq = this.#seq;
+        // Read before pausing, which updates the scrubber to the current frame.
+        const frame = this.#scrubber.value;
+        if(seq.playing)
+        {
+            const listeners = new AbortController();
+            this.#hold = listeners;
+            // 'change' doesn't fire if the scrubber is let go where it started, so watch the pointer too.
+            for(const type of ['pointerup', 'pointercancel'])
+            {
+                window.addEventListener(type, () => this.#release(), { signal: listeners.signal });
+            }
+            seq.pause();
+        }
+        seq.currentFrame = frame;
+        this.#update();
+    }
+
+    #release()
+    {
+        if(this.#hold)
+        {
+            this.#hold.abort();
+            this.#hold = null;
+            this.#seq.resume();
+        }
+    }
+
+    #update()
+    {
+        const seq = this.#seq;
+        const total = seq?.totalFrames ?? 0;
+        const current = total ? seq.currentFrame : 0;
+
+        for(const control of this.#controls.querySelectorAll('button, input'))
+        {
+            control.disabled = total === 0;
+        }
+
+        // The pause caused by scrubbing is temporary, so don't show it.
+        const playing = !!seq?.playing || this.#hold !== null;
+        this.#label(this.#playButton, playing ? 'pause' : 'play', playing ? 'Pause' : 'Play');
+        this.#loopButton.setAttribute('aria-pressed', String(!!seq?.loop));
+        this.#controls.classList.toggle('buffering', !!seq?.buffering);
+
+        this.#scrubber.max = String(Math.max(1, total));
+        this.#scrubber.value = String(current);
+        this.#scrubber.setAttribute('aria-valuetext', `Frame ${current} of ${total}`);
+
+        // Reserve room for the longest number, so the scrubber doesn't change size during playback.
+        this.#counter.style.minWidth = `${String(total).length * 2 + 3}ch`;
+        this.#counter.value = `${current} / ${total}`;
+    }
+}
+
+
+
+if(!customElements.get('frame-seq-player'))
+{
+    customElements.define('frame-seq-player', HTMLFrameSeqPlayerElement);
+}

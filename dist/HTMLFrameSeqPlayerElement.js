@@ -1,0 +1,920 @@
+(() => {
+  // src/HTMLFrameSeqElement.js
+  var PlaybackEvent = class extends Event {
+    static PLAY = "play";
+    static PAUSE = "pause";
+    static STOP = "stop";
+    static LOOP = "loop";
+    static ENDED = "ended";
+    static BUFFERING = "buffering";
+    static BUFFERED = "buffered";
+    static STATE_CHANGED = "stateChanged";
+  };
+  var STATE_EVENTS = {
+    playing: PlaybackEvent.PLAY,
+    paused: PlaybackEvent.PAUSE,
+    stopped: PlaybackEvent.STOP
+  };
+  var DEFAULT_FPS = 15;
+  var DEFAULT_BUFFER = 10;
+  var MAX_FRAME_GAP_MS = 250;
+  var SORTINGS = ["default", "frame", "reverse"];
+  var FILENAME_ORDER = new Intl.Collator("en", { numeric: true });
+  var FITS = ["contain", "cover", "fill", "none", "scale-down"];
+  var BOX_STYLES = `
+    :host { display: inline-grid; grid-template: 100% / 100%; min-height: 0; overflow: clip; }
+    :host([hidden]) { display: none; }
+    ::slotted(:is(img, video, canvas, svg)), [part=frame] {
+        display: block;
+        width: 100% !important; height: 100% !important;
+        min-width: 0 !important; min-height: 0 !important;
+        max-width: none !important; max-height: none !important;
+    }`;
+  function parseDimension(value) {
+    const [, number, unit] = value?.trim().match(/^(\d+(?:\.\d+)?|\.\d+)(px|%)?$/i) ?? [];
+    return number ? number + (unit ?? "px") : "";
+  }
+  var MAX_SRC_FRAMES = 1e4;
+  function expandSrc(pattern) {
+    const ranges = [...pattern.matchAll(/\[(\d+)-(\d+)\]/g)];
+    if (ranges.length !== 1) {
+      return null;
+    }
+    const [range, first, last] = ranges[0];
+    const start = Number(first);
+    const count = Math.abs(Number(last) - start) + 1;
+    if (count > MAX_SRC_FRAMES) {
+      return null;
+    }
+    const before = pattern.slice(0, ranges[0].index);
+    const after = pattern.slice(ranges[0].index + range.length);
+    const padded = [first, last].some((end) => end.length > 1 && end.startsWith("0"));
+    const digits = padded ? Math.max(first.length, last.length) : 0;
+    const step = Number(last) < start ? -1 : 1;
+    return Array.from({ length: count }, (_, i) => before + String(start + i * step).padStart(digits, "0") + after);
+  }
+  function getFrameFilename(frame) {
+    const img = frame instanceof HTMLImageElement ? frame : frame.querySelector("img");
+    const src = img?.getAttribute("src")?.trim() ?? "";
+    return /^(data|blob):/i.test(src) ? "" : src.split(/[?#]/)[0].split("/").pop();
+  }
+  function getFrameImages(frame) {
+    return frame instanceof HTMLImageElement ? [frame] : [...frame.querySelectorAll("img")];
+  }
+  var decodedImages = /* @__PURE__ */ new WeakSet();
+  async function decodeImage(img) {
+    if (img.loading === "lazy") {
+      img.loading = "eager";
+    }
+    try {
+      await img.decode();
+    } catch {
+    }
+    decodedImages.add(img);
+  }
+  function isImageReady(img) {
+    return !img.decode || img.complete && decodedImages.has(img);
+  }
+  var HTMLFrameSeqElement = class extends HTMLElement {
+    static observedAttributes = ["autoplay", "buffer", "data-sorting", "firstframe", "fit", "fps", "height", "loop", "pingpong", "preload", "reverse", "src", "width"];
+    #slot;
+    #boxStyles = new CSSStyleSheet();
+    #currentFrame = 1;
+    /** @type {PlaybackState} */
+    #state = "stopped";
+    // Whether a pingpong trip has turned around and is heading back to its start.
+    #returning = false;
+    #playbackRequest = null;
+    #lastFrameTime = 0;
+    #elapsed = 0;
+    #renderRequest = null;
+    #initialised = false;
+    #loaded = false;
+    #preloading = null;
+    // Whether playback is being held until the upcoming frames are ready.
+    #buffering = false;
+    // Images of the upcoming frames, which have been sent for decoding.
+    #bufferedImages = /* @__PURE__ */ new Set();
+    // The last filename sort, reused until the frames or their filenames change.
+    #sortedFrames = [];
+    #sortedFrom = [];
+    // Images created from the 'src' pattern, or null to use the child elements.
+    #srcFrames = null;
+    constructor() {
+      super();
+      const shadow = this.attachShadow({ mode: "open" });
+      this.#slot = document.createElement("slot");
+      this.#slot.addEventListener("slotchange", () => this.#onFramesChanged());
+      shadow.append(this.#slot);
+      shadow.adoptedStyleSheets = [this.#boxStyles];
+    }
+    // PROPERTIES
+    /**
+     * The current playhead position, starting at 1.
+     * @type {number}
+     */
+    get currentFrame() {
+      return this.#currentFrame;
+    }
+    set currentFrame(value) {
+      let num = Number(value);
+      if (!Number.isFinite(num)) {
+        throw new TypeError("Frame number must be a finite number.");
+      }
+      if (!Number.isInteger(num)) {
+        console.warn("frame-seq: frame number must be an integer. Fraction discarded.");
+        num = Math.floor(num);
+      }
+      if (num < 1 || num > this.totalFrames) {
+        console.warn("frame-seq: frame number out of range. Closest value used.");
+      }
+      this.#seek(num);
+    }
+    /**
+     * The number of frames (read-only).
+     * @type {number}
+     */
+    get totalFrames() {
+      return this.#unsortedFrames.length;
+    }
+    /**
+     * Playback speed in frames per second. Falls back to the default when the
+     * attribute is missing or not a positive number.
+     * @type {number}
+     */
+    get fps() {
+      if (!this.hasAttribute("fps")) {
+        return DEFAULT_FPS;
+      }
+      const fps = Number(this.getAttribute("fps"));
+      return Number.isFinite(fps) && fps > 0 ? fps : DEFAULT_FPS;
+    }
+    set fps(value) {
+      this.setAttribute("fps", value);
+    }
+    /**
+     * The number of upcoming frames to decode during playback. Zero turns buffering
+     * off. Falls back to the default when the attribute is missing or invalid.
+     * @type {number}
+     */
+    get buffer() {
+      const value = this.getAttribute("buffer")?.trim();
+      const buffer = value ? Number(value) : NaN;
+      return Number.isFinite(buffer) && buffer >= 0 ? Math.floor(buffer) : DEFAULT_BUFFER;
+    }
+    set buffer(value) {
+      this.setAttribute("buffer", value);
+    }
+    /**
+     * Running time in seconds at the current fps (read-only). With 'pingpong' this
+     * covers the trip there and back, or one full cycle if 'loop' is also set.
+     * @type {number}
+     */
+    get duration() {
+      const total = this.totalFrames;
+      const steps = this.pingpong ? Math.max(total, total * 2 - (this.loop ? 2 : 1)) : total;
+      return steps / this.fps;
+    }
+    /**
+     * The pattern for a numbered image sequence, e.g. `walk[0001-0008].png`.
+     * While it is valid, its images are used instead of the child elements.
+     * @type {string | null}
+     */
+    get src() {
+      return this.getAttribute("src");
+    }
+    set src(value) {
+      this.setAttribute("src", value);
+    }
+    get autoplay() {
+      return this.hasAttribute("autoplay");
+    }
+    set autoplay(value) {
+      this.toggleAttribute("autoplay", Boolean(value));
+    }
+    get loop() {
+      return this.hasAttribute("loop");
+    }
+    set loop(value) {
+      this.toggleAttribute("loop", Boolean(value));
+    }
+    get reverse() {
+      return this.hasAttribute("reverse");
+    }
+    set reverse(value) {
+      this.toggleAttribute("reverse", Boolean(value));
+    }
+    /**
+     * Whether playback turns around at the end of the sequence and returns to its
+     * start. Plays there and back once, or continuously if 'loop' is set.
+     * @type {boolean}
+     */
+    get pingpong() {
+      return this.hasAttribute("pingpong");
+    }
+    set pingpong(value) {
+      this.toggleAttribute("pingpong", Boolean(value));
+    }
+    get preload() {
+      return this.hasAttribute("preload");
+    }
+    set preload(value) {
+      this.toggleAttribute("preload", Boolean(value));
+    }
+    /**
+     * How images are scaled to the element's size, as in CSS `object-fit`.
+     * @type {FrameFit}
+     */
+    get fit() {
+      const fit = this.getAttribute("fit")?.toLowerCase();
+      return FITS.includes(fit) ? fit : "contain";
+    }
+    set fit(value) {
+      this.setAttribute("fit", value);
+    }
+    /**
+     * The width of the element, in pixels or as a percentage.
+     * @type {string | null}
+     */
+    get width() {
+      return this.getAttribute("width");
+    }
+    set width(value) {
+      this.setAttribute("width", value);
+    }
+    /**
+     * The height of the element, in pixels or as a percentage.
+     * @type {string | null}
+     */
+    get height() {
+      return this.getAttribute("height");
+    }
+    set height(value) {
+      this.setAttribute("height", value);
+    }
+    /** Whether preloading has finished (read-only). */
+    get loaded() {
+      return this.#loaded;
+    }
+    /** Whether playback is waiting for upcoming frames to load (read-only). */
+    get buffering() {
+      return this.#buffering;
+    }
+    /** @type {PlaybackState} */
+    get state() {
+      return this.#state;
+    }
+    get playing() {
+      return this.#state === "playing";
+    }
+    get paused() {
+      return this.#state === "paused";
+    }
+    get stopped() {
+      return this.#state === "stopped";
+    }
+    // METHODS
+    /**
+     * Begin playback from the first frame, or the last frame if 'reverse' is set.
+     */
+    play() {
+      this.#returning = false;
+      this.#seek(this.#startFrame);
+      this.#startPlayback();
+      this.#setState("playing");
+    }
+    /**
+     * Pause playback at the current frame.
+     */
+    pause() {
+      this.#stopPlayback();
+      this.#buffering = false;
+      this.#setState("paused");
+    }
+    /**
+     * Resume playback from the current frame.
+     */
+    resume() {
+      this.#startPlayback();
+      this.#setState("playing");
+    }
+    /**
+     * Stop playback and return to the first frame, or the last frame if 'reverse' is set.
+     */
+    stop() {
+      this.#stopPlayback();
+      this.#buffering = false;
+      this.#returning = false;
+      this.#seek(this.#startFrame);
+      this.#setState("stopped");
+    }
+    /**
+     * Go to a specific frame and resume playback from there.
+     * @param {number} frame
+     */
+    gotoAndPlay(frame) {
+      this.currentFrame = frame;
+      this.resume();
+    }
+    /**
+     * Go to a specific frame and pause playback.
+     * @param {number} frame
+     */
+    gotoAndPause(frame) {
+      this.currentFrame = frame;
+      this.pause();
+    }
+    /**
+     * Advance by one frame.
+     */
+    nextFrame() {
+      this.#seek(this.#currentFrame + 1);
+    }
+    /**
+     * Go back one frame.
+     */
+    prevFrame() {
+      this.#seek(this.#currentFrame - 1);
+    }
+    // LIFECYCLE
+    connectedCallback() {
+      if (this.#initialised) {
+        if (this.playing) {
+          this.#startPlayback();
+        }
+        this.#render();
+        return;
+      }
+      this.#initialised = true;
+      if (this.preload) {
+        this.#preloadFrames().then(() => {
+          if (this.isConnected) {
+            this.#start();
+          }
+        });
+      } else {
+        this.#start();
+      }
+      this.#render();
+    }
+    disconnectedCallback() {
+      this.#stopPlayback();
+      this.#cancelRender();
+    }
+    attributeChangedCallback(name, oldValue, newValue) {
+      if (name === "fps") {
+        if (newValue !== null && !(Number(newValue) > 0)) {
+          console.warn(`frame-seq: invalid fps "${newValue}". Using ${DEFAULT_FPS}.`);
+        }
+        if (this.playing) {
+          this.#startPlayback();
+        }
+      } else if (name === "buffer") {
+        if (newValue?.trim() && !(Number.isFinite(Number(newValue)) && Number(newValue) >= 0)) {
+          console.warn(`frame-seq: invalid buffer "${newValue}". Using ${DEFAULT_BUFFER}.`);
+        }
+      } else if (name === "pingpong") {
+        this.#returning = false;
+      } else if (name === "data-sorting") {
+        if (newValue !== null && !SORTINGS.includes(newValue.toLowerCase())) {
+          console.warn(`frame-seq: unknown data-sorting "${newValue}". Using "default".`);
+        }
+        if (this.#initialised) {
+          this.#requestRender();
+        }
+      } else if (name === "width" || name === "height") {
+        if (newValue !== null && !parseDimension(newValue)) {
+          console.warn(`frame-seq: invalid ${name} "${newValue}". Use pixels or a percentage, e.g. "320" or "50%".`);
+        }
+        this.#applySize();
+      } else if (name === "fit") {
+        if (newValue !== null && !FITS.includes(newValue.toLowerCase())) {
+          console.warn(`frame-seq: unknown fit "${newValue}". Using "contain".`);
+        }
+        this.#applySize();
+      } else if (name === "src" && newValue !== oldValue) {
+        this.#applySrc(newValue);
+      }
+      this.#emitStateChanged();
+    }
+    // INTERNALS
+    /**
+     * The frames in playback order.
+     * @type {Element[]}
+     */
+    get #frames() {
+      const frames = this.#unsortedFrames;
+      switch (this.#sorting) {
+        case "frame":
+          return this.#sortByFilename(frames);
+        case "reverse":
+          return frames.reverse();
+        default:
+          return frames;
+      }
+    }
+    /** @type {Element[]} A new array, safe to reorder. */
+    get #unsortedFrames() {
+      return this.#srcFrames ? [...this.#srcFrames] : this.#slot.assignedElements();
+    }
+    /** @type {FrameSorting} */
+    get #sorting() {
+      const sorting = this.getAttribute("data-sorting")?.toLowerCase();
+      return SORTINGS.includes(sorting) ? sorting : "default";
+    }
+    /**
+     * Order frames by the numbers in their image filenames. Frames without a filename
+     * go last, and ties keep their child order.
+     * @param {Element[]} frames
+     * @returns {Element[]}
+     */
+    #sortByFilename(frames) {
+      const entries = frames.map((frame) => ({ frame, name: getFrameFilename(frame) }));
+      const unchanged = entries.length === this.#sortedFrom.length && entries.every(({ frame, name }, i) => frame === this.#sortedFrom[i].frame && name === this.#sortedFrom[i].name);
+      if (!unchanged) {
+        this.#sortedFrom = entries;
+        this.#sortedFrames = [...entries].sort((a, b) => !a.name - !b.name || FILENAME_ORDER.compare(a.name, b.name)).map(({ frame }) => frame);
+      }
+      return this.#sortedFrames;
+    }
+    get #startFrame() {
+      return this.reverse ? this.totalFrames : 1;
+    }
+    #start() {
+      if (this.autoplay) {
+        this.play();
+      } else {
+        this.stop();
+      }
+    }
+    /**
+     * Move the playhead, clamped to the available frames, and schedule a redraw.
+     * @param {number} frame
+     */
+    #seek(frame) {
+      this.#currentFrame = Math.min(Math.max(1, frame), Math.max(1, this.totalFrames));
+      this.#requestRender();
+    }
+    #setState(state) {
+      const changed = state !== this.#state;
+      this.#state = state;
+      if (changed) {
+        this.#emit(STATE_EVENTS[state]);
+      }
+      this.#emitStateChanged();
+    }
+    #emit(type) {
+      this.dispatchEvent(new PlaybackEvent(type));
+    }
+    #emitStateChanged() {
+      this.#emit(PlaybackEvent.STATE_CHANGED);
+    }
+    /**
+     * Size the element and fit its frames to it. Without a size or a 'fit' there is
+     * no box to fit frames to, so they keep their own sizes. A size in pixels also sets
+     * the proportions, as on an <img>, so a page can scale it with `height: auto`.
+     */
+    #applySize() {
+      const width = parseDimension(this.width);
+      const height = parseDimension(this.height);
+      const ratio = [width, height].every((size) => /px$/i.test(size)) ? `aspect-ratio: ${parseFloat(width)} / ${parseFloat(height)};` : "";
+      this.#boxStyles.replaceSync(!width && !height && !this.hasAttribute("fit") ? "" : `${BOX_STYLES}
+            :host { ${width && `width: ${width};`} ${height && `height: ${height};`} ${ratio} }
+            ::slotted(*), [part=frame] { object-fit: ${this.fit}; }`);
+    }
+    /**
+     * Replace the generated images with those for a new 'src' pattern.
+     * @param {string | null} src
+     */
+    #applySrc(src) {
+      const urls = src ? expandSrc(src) : null;
+      if (src && !urls) {
+        console.warn(`frame-seq: src "${src}" needs one number range of up to ${MAX_SRC_FRAMES} frames, e.g. "walk[0001-0008].png". Using child elements.`);
+      }
+      this.#srcFrames?.forEach((img) => img.remove());
+      this.#srcFrames = urls?.map((url) => {
+        const img = document.createElement("img");
+        img.alt = "";
+        img.part = "frame";
+        img.style.display = "none";
+        img.src = url;
+        return img;
+      }) ?? null;
+      this.#slot.style.display = urls ? "none" : "";
+      this.shadowRoot.append(...this.#srcFrames ?? []);
+      if (this.#loaded) {
+        this.#loaded = false;
+        this.#preloading = null;
+        if (this.preload) {
+          this.#preloadFrames();
+        }
+      }
+      if (this.#initialised) {
+        this.#onFramesChanged();
+      }
+    }
+    #onFramesChanged() {
+      this.#seek(this.#currentFrame);
+      this.#render();
+    }
+    /**
+     * Decode every image in the frames so playback does not stall on first showing.
+     * Resolves once all have been decoded (or failed to decode).
+     * @returns {Promise<void>}
+     */
+    #preloadFrames() {
+      this.#preloading ??= (async () => {
+        let srcFrames;
+        do {
+          srcFrames = this.#srcFrames;
+          await Promise.all(this.#frames.flatMap(getFrameImages).map(decodeImage));
+        } while (srcFrames !== this.#srcFrames);
+        this.#loaded = true;
+        this.dispatchEvent(new Event("loaded"));
+      })();
+      return this.#preloading;
+    }
+    /**
+     * The images of the upcoming frames, in the order playback will reach them.
+     * @param {number} count How many frames to look ahead.
+     * @returns {HTMLImageElement[]}
+     */
+    #getUpcomingImages(count) {
+      const frames = this.#frames;
+      const upcoming = /* @__PURE__ */ new Set();
+      let position = { frame: this.#currentFrame, returning: this.#returning };
+      for (let i = Math.min(count, frames.length * 2); i > 0; i--) {
+        position = this.#getNextPosition(position);
+        if (!position) {
+          break;
+        }
+        upcoming.add(frames[position.frame - 1]);
+      }
+      return [...upcoming].flatMap(getFrameImages);
+    }
+    /** Start decoding any upcoming images that are not already in the buffer. */
+    #fillBuffer() {
+      const images = new Set(this.#getUpcomingImages(this.buffer));
+      for (const img of images) {
+        if (!this.#bufferedImages.has(img)) {
+          decodeImage(img);
+        }
+      }
+      this.#bufferedImages = images;
+    }
+    /**
+     * Whether playback must wait. It only starts waiting if the very next frame isn't
+     * ready, but then refills the whole buffer rather than stuttering on frame by frame.
+     * @returns {boolean}
+     */
+    #needsToWait() {
+      this.#fillBuffer();
+      const count = this.#buffering ? this.buffer : Math.min(1, this.buffer);
+      return !this.#getUpcomingImages(count).every(isImageReady);
+    }
+    #startPlayback() {
+      this.#stopPlayback();
+      this.#lastFrameTime = performance.now();
+      this.#elapsed = 0;
+      this.#playbackRequest = requestAnimationFrame(this.#onAnimationFrame);
+      this.#fillBuffer();
+    }
+    #stopPlayback() {
+      if (this.#playbackRequest !== null) {
+        cancelAnimationFrame(this.#playbackRequest);
+        this.#playbackRequest = null;
+      }
+    }
+    /**
+     * Playback loop: accumulate real elapsed time and step once per frame interval,
+     * so playback keeps to the fps regardless of display refresh rate.
+     * @param {DOMHighResTimeStamp} now
+     */
+    #onAnimationFrame = (now) => {
+      this.#playbackRequest = requestAnimationFrame(this.#onAnimationFrame);
+      const interval = 1e3 / this.fps;
+      let delta = Math.max(0, now - this.#lastFrameTime);
+      if (delta > Math.max(interval, MAX_FRAME_GAP_MS)) {
+        delta = interval;
+      }
+      this.#lastFrameTime = now;
+      this.#elapsed += delta;
+      const frameBefore = this.#currentFrame;
+      while (this.#elapsed >= interval && this.#playbackRequest !== null) {
+        if (this.#needsToWait() !== this.#buffering) {
+          this.#buffering = !this.#buffering;
+          this.#emit(this.#buffering ? PlaybackEvent.BUFFERING : PlaybackEvent.BUFFERED);
+          continue;
+        }
+        if (this.#buffering) {
+          this.#elapsed = interval;
+          break;
+        }
+        this.#elapsed -= interval;
+        this.#tick();
+      }
+      if (this.#currentFrame !== frameBefore) {
+        this.#render();
+        if (this.#playbackRequest !== null) {
+          this.#fillBuffer();
+        }
+      }
+    };
+    /**
+     * Where playback goes after a given position, allowing for direction, looping and
+     * turning around.
+     * @param {{ frame: number, returning: boolean }} position
+     * @returns {{ frame: number, returning: boolean, looped: boolean } | null}
+     *     Null at the end of the sequence.
+     */
+    #getNextPosition({ frame, returning }) {
+      const total = this.totalFrames;
+      const step = this.reverse !== returning ? -1 : 1;
+      let next = frame + step;
+      let looped = false;
+      if (next < 1 || next > total) {
+        if (this.pingpong && total > 1 && (this.loop || !returning)) {
+          looped = returning;
+          returning = !returning;
+          next = frame - step;
+        } else if (this.loop) {
+          next = step > 0 ? 1 : total;
+          looped = total > 0;
+        } else {
+          return null;
+        }
+      }
+      if (returning && this.loop && next === this.#startFrame) {
+        returning = false;
+        looped = true;
+      }
+      return { frame: next, returning, looped };
+    }
+    /** Advance one step in the playback direction, handling the end of the sequence. */
+    #tick() {
+      const next = this.#getNextPosition({ frame: this.#currentFrame, returning: this.#returning });
+      if (!next) {
+        this.#returning = false;
+        this.pause();
+        this.#emit(PlaybackEvent.ENDED);
+        return;
+      }
+      this.#returning = next.returning;
+      this.#seek(next.frame);
+      if (next.looped) {
+        this.#emit(PlaybackEvent.LOOP);
+      }
+    }
+    /** Coalesce redraws so several changes within one frame render once. */
+    #requestRender() {
+      this.#renderRequest ??= requestAnimationFrame(() => {
+        this.#renderRequest = null;
+        this.#render();
+      });
+    }
+    #cancelRender() {
+      if (this.#renderRequest !== null) {
+        cancelAnimationFrame(this.#renderRequest);
+        this.#renderRequest = null;
+      }
+    }
+    #render() {
+      this.#cancelRender();
+      const frames = this.#frames;
+      if (frames.length === 0) {
+        return;
+      }
+      this.dispatchEvent(new Event("enterFrame"));
+      const current = this.#currentFrame - 1;
+      frames.forEach((frame, i) => {
+        frame.style.display = i === current ? "" : "none";
+      });
+    }
+  };
+  if (!customElements.get("frame-seq")) {
+    customElements.define("frame-seq", HTMLFrameSeqElement);
+  }
+
+  // src/HTMLFrameSeqPlayerElement.js
+  var STYLES = `
+    :host {
+        display: inline-flex;
+        flex-direction: column;
+        max-width: 100%;
+    }
+    :host([hidden]) { display: none; }
+    ::slotted(frame-seq) { align-self: center; }
+
+    [part=controls] {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding: 4px;
+        font: 0.8125rem/1 system-ui, sans-serif;
+        background: color-mix(in srgb, currentColor 10%, transparent);
+    }
+    button {
+        display: grid;
+        place-items: center;
+        flex: none;
+        min-width: 32px;
+        min-height: 32px;
+        padding: 0;
+        border: 0;
+        border-radius: 4px;
+        background: none;
+        color: inherit;
+        cursor: pointer;
+    }
+    button[aria-pressed=true] {
+        background: color-mix(in srgb, currentColor 20%, transparent);
+        box-shadow: inset 0 0 0 1px currentColor;
+    }
+    button:disabled { opacity: 0.4; cursor: default; }
+    @media (hover: hover) {
+        button:not(:disabled):hover { background: color-mix(in srgb, currentColor 20%, transparent); }
+    }
+    @media (pointer: coarse) {
+        button { min-width: 44px; min-height: 44px; }
+    }
+    :is(button, input):focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
+    svg { width: 20px; height: 20px; fill: currentColor; }
+
+    input {
+        flex: 1;
+        width: 0;
+        min-width: 48px;
+        margin: 0 6px;
+        accent-color: var(--frame-seq-accent, auto);
+    }
+    output {
+        flex: none;
+        padding-inline: 4px;
+        font-variant-numeric: tabular-nums;
+        text-align: end;
+    }
+    .buffering output { opacity: 0.5; }`;
+  var ICONS = {
+    play: "M7 4v16l13-8z",
+    pause: "M6 4h4v16H6zM14 4h4v16h-4z",
+    stop: "M5 5h14v14H5z",
+    prev: "M5 5h3v14H5zM20 5v14l-10-7z",
+    next: "M16 5h3v14h-3zM4 5v14l10-7z",
+    loop: "M7 7h10v3l4-4-4-4v3H5v6h2zM17 17H7v-3l-4 4 4 4v-3h12v-6h-2z"
+  };
+  var HTMLFrameSeqPlayerElement = class extends HTMLElement {
+    /** The <frame-seq> being controlled, if there is one. */
+    #seq = null;
+    /** Removes the listeners on the current <frame-seq>. */
+    #unbind = null;
+    /** While the scrubber is dragged during playback: ends the hold. */
+    #hold = null;
+    #controls;
+    #playButton;
+    #loopButton;
+    #scrubber;
+    #counter;
+    constructor() {
+      super();
+      const shadow = this.attachShadow({ mode: "open" });
+      const styles = new CSSStyleSheet();
+      styles.replaceSync(STYLES);
+      shadow.adoptedStyleSheets = [styles];
+      const slot = document.createElement("slot");
+      slot.addEventListener("slotchange", () => this.#bind());
+      this.#controls = document.createElement("div");
+      this.#controls.part = "controls";
+      this.#controls.setAttribute("role", "group");
+      this.#controls.setAttribute("aria-label", "Animation controls");
+      this.#playButton = this.#createButton("play", "Play", () => this.#togglePlayback());
+      const stopButton = this.#createButton("stop", "Stop", () => this.#seq.stop());
+      const prevButton = this.#createButton("prev", "Previous frame", () => this.#step(-1));
+      const nextButton = this.#createButton("next", "Next frame", () => this.#step(1));
+      this.#loopButton = this.#createButton("loop", "Loop", () => {
+        this.#seq.loop = !this.#seq.loop;
+      });
+      this.#scrubber = document.createElement("input");
+      this.#scrubber.type = "range";
+      this.#scrubber.min = "1";
+      this.#scrubber.part = "scrubber";
+      this.#scrubber.setAttribute("aria-label", "Frame");
+      this.#scrubber.addEventListener("input", () => this.#scrub());
+      this.#scrubber.addEventListener("change", () => this.#release());
+      this.#counter = document.createElement("output");
+      this.#counter.part = "counter";
+      this.#counter.setAttribute("aria-live", "off");
+      this.#controls.append(this.#playButton, stopButton, prevButton, nextButton, this.#scrubber, this.#counter, this.#loopButton);
+      shadow.append(slot, this.#controls);
+    }
+    // LIFECYCLE
+    connectedCallback() {
+      this.#bind();
+    }
+    disconnectedCallback() {
+      this.#release();
+      this.#unbind?.();
+      this.#unbind = null;
+      this.#seq = null;
+    }
+    // INTERNAL
+    #createButton(icon, label, onClick) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.part = `button ${icon}-button`;
+      button.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg>';
+      this.#label(button, icon, label);
+      button.addEventListener("click", onClick);
+      return button;
+    }
+    #label(button, icon, label) {
+      if (button.title === label) {
+        return;
+      }
+      button.querySelector("path").setAttribute("d", ICONS[icon]);
+      button.setAttribute("aria-label", label);
+      button.title = label;
+    }
+    /** Follow whichever <frame-seq> is currently nested inside. */
+    #bind() {
+      const seq = this.isConnected ? this.querySelector(":scope > frame-seq") : null;
+      if (seq !== this.#seq) {
+        this.#release();
+        this.#unbind?.();
+        this.#unbind = null;
+        this.#seq = seq;
+        if (seq) {
+          const listeners = new AbortController();
+          for (const type of ["stateChanged", "enterFrame", "buffering", "buffered"]) {
+            seq.addEventListener(type, () => this.#update(), { signal: listeners.signal });
+          }
+          this.#unbind = () => listeners.abort();
+        }
+      }
+      this.#update();
+    }
+    #togglePlayback() {
+      const seq = this.#seq;
+      if (seq.playing) {
+        seq.pause();
+        return;
+      }
+      const finalFrame = seq.reverse ? 1 : seq.totalFrames;
+      if (!seq.loop && !seq.pingpong && seq.currentFrame === finalFrame) {
+        seq.play();
+      } else {
+        seq.resume();
+      }
+    }
+    /** Step through the frames, which pauses playback. */
+    #step(offset) {
+      this.#seq.pause();
+      if (offset > 0) {
+        this.#seq.nextFrame();
+      } else {
+        this.#seq.prevFrame();
+      }
+    }
+    /** Seek to the scrubber's position, holding playback until it is let go. */
+    #scrub() {
+      const seq = this.#seq;
+      const frame = this.#scrubber.value;
+      if (seq.playing) {
+        const listeners = new AbortController();
+        this.#hold = listeners;
+        for (const type of ["pointerup", "pointercancel"]) {
+          window.addEventListener(type, () => this.#release(), { signal: listeners.signal });
+        }
+        seq.pause();
+      }
+      seq.currentFrame = frame;
+      this.#update();
+    }
+    #release() {
+      if (this.#hold) {
+        this.#hold.abort();
+        this.#hold = null;
+        this.#seq.resume();
+      }
+    }
+    #update() {
+      const seq = this.#seq;
+      const total = seq?.totalFrames ?? 0;
+      const current = total ? seq.currentFrame : 0;
+      for (const control of this.#controls.querySelectorAll("button, input")) {
+        control.disabled = total === 0;
+      }
+      const playing = !!seq?.playing || this.#hold !== null;
+      this.#label(this.#playButton, playing ? "pause" : "play", playing ? "Pause" : "Play");
+      this.#loopButton.setAttribute("aria-pressed", String(!!seq?.loop));
+      this.#controls.classList.toggle("buffering", !!seq?.buffering);
+      this.#scrubber.max = String(Math.max(1, total));
+      this.#scrubber.value = String(current);
+      this.#scrubber.setAttribute("aria-valuetext", `Frame ${current} of ${total}`);
+      this.#counter.style.minWidth = `${String(total).length * 2 + 3}ch`;
+      this.#counter.value = `${current} / ${total}`;
+    }
+  };
+  if (!customElements.get("frame-seq-player")) {
+    customElements.define("frame-seq-player", HTMLFrameSeqPlayerElement);
+  }
+})();
