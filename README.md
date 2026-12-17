@@ -198,9 +198,17 @@ For an animation with controls, use `dist/HTMLFrameSeqPlayerElement.js` instead 
 </frame-seq-player>
 ```
 
-This adds play/pause, stop, previous and next frame, a scrubber, a frame counter and a loop toggle. All settings stay on the `<frame-seq>`, which you can still control from your own scripts. It must be a direct child of the player.
+This adds play/pause, stop, previous and next frame, a scrubber, a frame counter and a loop toggle.
 
-Controls take on the surrounding text colour. Set `--frame-seq-accent` to change the scrubber's colour, or style the parts: `controls`, `button`, `scrubber` and `counter`. If the `<frame-seq>` has a percentage width, give the player a width too.
+Add the `advanced` attribute for a second row of controls, intended for animators: reverse, ping-pong and frame rate.
+
+```HTML
+<frame-seq-player advanced> ... </frame-seq-player>
+```
+
+All settings stay on the `<frame-seq>`, which you can still control from your own scripts. It must be a direct child of the player.
+
+Controls take on the surrounding text colour. Set `--frame-seq-accent` to change the scrubber's colour, or style the parts: `controls`, `button`, `scrubber`, `counter`, `advanced` (the second row) and `fps`. If the `<frame-seq>` has a percentage width, give the player a width too.
 
 This is an early version for evaluation, and may change or be removed.
 
