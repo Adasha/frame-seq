@@ -1,5 +1,5 @@
 # frame-seq
-A declarative, framework-agnostic element for nested image sequences. Alpha.
+A declarative, framework-agnostic element for nested image sequences.
 
 See the [examples](https://lab.adasha.com/components/frame-seq/).
 
@@ -15,7 +15,7 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 * methods and events for controlling it from your own scripts
 * optional [player controls](#player-controls), with an advanced mode for animators
 
-[Planned](https://github.com/Adasha/frame-seq/milestone/2) after v1: onion skinning ([#14](https://github.com/Adasha/frame-seq/issues/14)), sprite sheets ([#16](https://github.com/Adasha/frame-seq/issues/16)) and video frames ([#17](https://github.com/Adasha/frame-seq/issues/17)).
+[Planned](https://github.com/Adasha/frame-seq/milestone/2): onion skinning ([#14](https://github.com/Adasha/frame-seq/issues/14)), sprite sheets ([#16](https://github.com/Adasha/frame-seq/issues/16)) and video frames ([#17](https://github.com/Adasha/frame-seq/issues/17)).
 
 
 
@@ -44,8 +44,6 @@ npm install frame-seq
 import 'frame-seq';        // <frame-seq>
 import 'frame-seq/player'; // <frame-seq> and <frame-seq-player>
 ```
-
-> The version currently on npm (0.2.1-a) is older than this page and doesn't include the player. Until the next release, use the files in `dist`.
 
 Then nest your frames inside a `<frame-seq>`:
 
@@ -271,3 +269,9 @@ npm run docs    # generate API docs into docs/
 ```
 
 `dist/` is committed so the element can be used straight from the repo; CI fails if it is out of date with `src/`.
+
+
+
+## Licence
+
+[Mozilla Public License 2.0](LICENSE)
