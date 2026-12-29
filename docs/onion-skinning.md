@@ -33,7 +33,23 @@ For example, this leaves a strong, even trail:
 
 Only the current frame affects the layout and receives input. The overlays take its position and size, and images are scaled to fit that without being stretched, unless `fit` says otherwise.
 
-The overlays follow the [frame order](frames.md#frame-order), regardless of playback direction. They stop at the first and last frames, even when looping.
+The overlays follow the [frame order](frames.md#frame-order), regardless of playback direction. They stop at the first and last frames, unless you set `onion-loop`.
+
+
+
+## Looping
+
+Add `onion-loop` to a looping animation to carry the overlays on past either end, so you can check that the loop joins up:
+
+```HTML
+<frame-seq src="walk/walk[0001-0008].png" loop onion-loop onion-before="2" onion-after></frame-seq>
+```
+
+On frame 1 this shows frames 7, 8 and 2. Frames 7 and 8 count as before the current frame, and are [styled](#styling-the-overlays) that way.
+
+Each frame only shows once. If it is in reach on both sides, it goes on the nearer side, or before the current frame if they are equal.
+
+`onion-loop` has no effect without `loop`, or with `pingpong`, which turns around at the ends instead of jumping between them.
 
 
 

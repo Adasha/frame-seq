@@ -149,6 +149,22 @@ describe('<frame-seq-player>', () => {
         expect(other[property]).toBe(1);
     });
 
+    it('toggles onion skin looping, only while looping without pingpong', () => {
+        const { seq, part } = mount('loop');
+        const button = part('onion-loop-button');
+        expect(button.disabled).toBe(false);
+        button.click();
+        expect(seq.onionLoop).toBe(true);
+        expect(button.getAttribute('aria-pressed')).toBe('true');
+        seq.pingpong = true;
+        expect(button.disabled).toBe(true);
+        seq.pingpong = false;
+        expect(button.disabled).toBe(false);
+        seq.loop = false;
+        expect(button.disabled).toBe(true);
+        expect(seq.onionLoop).toBe(true);
+    });
+
     it.each(['reverse', 'pingpong'])('toggles %s and follows the attribute', property => {
         const { seq, part } = mount();
         const button = part(`${property}-button`);
