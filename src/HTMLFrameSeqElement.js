@@ -43,17 +43,47 @@ const FILENAME_ORDER = new Intl.Collator('en', { numeric: true });
 
 const FITS = ['contain', 'cover', 'fill', 'none', 'scale-down'];
 
-// Only the current frame participates in sizing. Keep the overlays above it
-// even for opaque images, without changing the frames' own inline styles.
+const DEFAULT_ONION_FRAMES = 1;
+
+// Overlays are placed over the current frame, which alone decides the layout. They are above
+// it so that they show even over opaque images, and fade with their distance from it.
+// Most of this is !important so that page styles for the frames can't move the overlays.
+// Hidden frames also match the anchor rule but have no box, so can't be the anchor.
+// Browsers without anchor positioning need the element to be a grid, which can change its
+// layout, and their overlays don't follow a current frame that the page has centred.
 const ONION_STYLES = `
-    :host { display: inline-grid; position: relative; isolation: isolate; overflow: clip; }
-    :host([hidden]) { display: none; }
+    :host { position: relative; isolation: isolate; }
     ::slotted([data-frame-seq-onion][inert]), [part=frame][data-frame-seq-onion][inert] {
         position: absolute !important;
-        inset: 0 !important;
         z-index: 1 !important;
-        opacity: var(--frame-seq-onion-opacity, 0.25) !important;
+        opacity: calc(var(--frame-seq-onion-opacity, 0.25) / var(--frame-seq-onion-distance, 1)) !important;
         pointer-events: none !important;
+    }
+    /* :where() lets the element's own 'fit' take over. */
+    ::slotted(:where([data-frame-seq-onion])), :where([part=frame][data-frame-seq-onion]) { object-fit: contain; }
+    @supports (top: anchor(top)) {
+        ::slotted(:not([data-frame-seq-onion])), [part=frame]:not([data-frame-seq-onion]) {
+            anchor-name: --frame-seq-current;
+        }
+        ::slotted([data-frame-seq-onion][inert]), [part=frame][data-frame-seq-onion][inert] {
+            position-anchor: --frame-seq-current !important;
+            inset: auto !important;
+            top: anchor(top) !important;
+            left: anchor(left) !important;
+            box-sizing: border-box !important;
+            width: anchor-size(width) !important; height: anchor-size(height) !important;
+            min-width: 0 !important; min-height: 0 !important;
+            max-width: none !important; max-height: none !important;
+            margin: 0 !important;
+        }
+    }
+    @supports not (top: anchor(top)) {
+        :host { display: inline-grid; overflow: clip; }
+        :host([hidden]) { display: none; }
+        ::slotted([data-frame-seq-onion][inert]), [part=frame][data-frame-seq-onion][inert] {
+            inset: 0 !important;
+            grid-area: 1 / 1 / 2 / 2 !important;
+        }
     }`;
 
 // Lays frames out in a box of the element's own size. Used only when it has one.
@@ -204,7 +234,7 @@ class HTMLFrameSeqElement extends HTMLElement
     #slot;
     #boxStyles = new CSSStyleSheet();
     #onionEnabled = false;
-    // Remember the original attributes of each overlay, including removed frames.
+    // The frames shown as overlays, and whether each was already inert.
     #onionFrames = new Map();
     #currentFrame = 1;
     /** @type {PlaybackState} */
@@ -374,26 +404,34 @@ class HTMLFrameSeqElement extends HTMLElement
         this.toggleAttribute('loop', Boolean(value));
     }
 
-    /** Show the preceding frame as a faded overlay. */
+    /**
+     * How many of the preceding frames to show as faded overlays. A bare attribute means
+     * one, as does an invalid value.
+     * @type {number}
+     */
     get onionBefore()
     {
-        return this.hasAttribute('onion-before');
+        return this.#getOnionFrameCount('onion-before');
     }
 
     set onionBefore(value)
     {
-        this.toggleAttribute('onion-before', Boolean(value));
+        this.setAttribute('onion-before', value);
     }
 
-    /** Show the following frame as a faded overlay. */
+    /**
+     * How many of the following frames to show as faded overlays. A bare attribute means
+     * one, as does an invalid value.
+     * @type {number}
+     */
     get onionAfter()
     {
-        return this.hasAttribute('onion-after');
+        return this.#getOnionFrameCount('onion-after');
     }
 
     set onionAfter(value)
     {
-        this.toggleAttribute('onion-after', Boolean(value));
+        this.setAttribute('onion-after', value);
     }
 
     get reverse()
@@ -675,6 +713,10 @@ class HTMLFrameSeqElement extends HTMLElement
         }
         else if(name === 'onion-before' || name === 'onion-after')
         {
+            if(newValue?.trim() && !(Number.isFinite(Number(newValue)) && Number(newValue) >= 0))
+            {
+                console.warn(`frame-seq: invalid ${name} "${newValue}". Using ${DEFAULT_ONION_FRAMES}.`);
+            }
             if(this.isConnected)
             {
                 this.#requestRender();
@@ -1094,12 +1136,41 @@ class HTMLFrameSeqElement extends HTMLElement
         }
     }
 
+    /**
+     * @param {'onion-before' | 'onion-after'} name
+     * @returns {number}
+     */
+    #getOnionFrameCount(name)
+    {
+        if(!this.hasAttribute(name))
+        {
+            return 0;
+        }
+        const value = this.getAttribute(name).trim();
+        const count = value ? Number(value) : NaN;
+        return Number.isFinite(count) && count >= 0 ? Math.floor(count) : DEFAULT_ONION_FRAMES;
+    }
+
+    /**
+     * Turn a frame into an overlay.
+     * @param {HTMLElement | SVGElement} frame
+     * @param {number} offset Its position relative to the current frame, e.g. -2.
+     */
+    #addOnionFrame(frame, offset)
+    {
+        this.#onionFrames.set(frame, frame.hasAttribute('inert'));
+        frame.setAttribute('data-frame-seq-onion', offset);
+        frame.style.setProperty('--frame-seq-onion-distance', Math.abs(offset));
+        frame.toggleAttribute('inert', true);
+    }
+
     #clearOnionFrames()
     {
         // An overlay may have been removed or replaced by a new src pattern.
-        for(const [frame, { inert, marked }] of this.#onionFrames)
+        for(const [frame, inert] of this.#onionFrames)
         {
-            frame.toggleAttribute('data-frame-seq-onion', marked);
+            frame.removeAttribute('data-frame-seq-onion');
+            frame.style.removeProperty('--frame-seq-onion-distance');
             frame.toggleAttribute('inert', inert);
         }
         this.#onionFrames.clear();
@@ -1117,7 +1188,9 @@ class HTMLFrameSeqElement extends HTMLElement
 
         // Change the layout and the visible frames in the same redraw.
         this.#clearOnionFrames();
-        const enabled = this.onionBefore || this.onionAfter;
+        const before = this.isConnected ? this.onionBefore : 0;
+        const after = this.isConnected ? this.onionAfter : 0;
+        const enabled = before > 0 || after > 0;
         if(enabled !== this.#onionEnabled)
         {
             this.#onionEnabled = enabled;
@@ -1125,20 +1198,14 @@ class HTMLFrameSeqElement extends HTMLElement
         }
 
         const current = this.#currentFrame - 1;
-        const before = this.onionBefore && this.isConnected ? current - 1 : -1;
-        const after = this.onionAfter && this.isConnected ? current + 1 : -1;
         frames.forEach((frame, i) => {
-            const overlay = i === before || i === after;
-            if(overlay)
+            const offset = i - current;
+            const visible = offset >= -before && offset <= after;
+            if(visible && offset !== 0)
             {
-                this.#onionFrames.set(frame, {
-                    inert: frame.hasAttribute('inert'),
-                    marked: frame.hasAttribute('data-frame-seq-onion'),
-                });
-                frame.toggleAttribute('data-frame-seq-onion', true);
-                frame.toggleAttribute('inert', true);
+                this.#addOnionFrame(frame, offset);
             }
-            frame.style.display = i === current || overlay ? '' : 'none';
+            frame.style.display = visible ? '' : 'none';
         });
     }
 }

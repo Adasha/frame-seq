@@ -120,6 +120,8 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
     #shownFps = null;
     /** Toggle buttons, by the <frame-seq> property they control. */
     #toggles = new Map();
+    /** How many frames each onion skinning button shows when turned on: as many as were last shown. */
+    #onionCounts = { onionBefore: 1, onionAfter: 1 };
 
 
 
@@ -282,6 +284,7 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
             this.#unbind?.();
             this.#unbind = null;
             this.#seq = seq;
+            this.#onionCounts = { onionBefore: 1, onionAfter: 1 };
 
             if(seq)
             {
@@ -312,7 +315,8 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
 
     #toggle(property)
     {
-        this.#seq[property] = !this.#seq[property];
+        const on = !this.#seq[property];
+        this.#seq[property] = property in this.#onionCounts ? (on ? this.#onionCounts[property] : 0) : on;
     }
 
     #setFps()
@@ -390,6 +394,10 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         for(const [property, button] of this.#toggles)
         {
             button.setAttribute('aria-pressed', String(!!seq?.[property]));
+        }
+        for(const property of Object.keys(this.#onionCounts))
+        {
+            this.#onionCounts[property] = seq?.[property] || this.#onionCounts[property];
         }
         const fps = seq?.fps ?? '';
         if(fps !== this.#shownFps)

@@ -118,7 +118,7 @@ Boolean attributes are off unless present.
 | `reverse` | off | Boolean: Playback is in opposite direction. |
 | `pingpong` | off | Boolean: Playback turns around at the end and returns to where it started. Plays there and back once, or continuously with `loop`. Combine with `reverse` to start from the last frame. |
 | `loop` | off | Boolean: Playback automatically loops (regardless of direction). |
-| `onion-before`, `onion-after` | off | Show the previous or next frame as a faded overlay. Set both to see both neighbours. See [Onion skinning](#onion-skinning). |
+| `onion-before`, `onion-after` | `0` | How many of the previous or next frames to show as faded overlays. Without a value they show one, as do invalid values. See [Onion skinning](#onion-skinning). |
 | `width`, `height` | | The size of the element, in pixels (`320`) or as a percentage (`50%`). Frames are scaled to fit. Without either, each frame keeps its own size. See [Frame sizes](#frame-sizes). |
 | `fit` | `contain` | How images are scaled to the element's size: `contain`, `cover`, `fill`, `none` or `scale-down`, as in CSS [`object-fit`](https://developer.mozilla.org/en-US/docs/Web/CSS/object-fit). |
 | `preload` | off | Boolean: Decodes all frames before playback starts. With `autoplay`, playback begins once the frames are ready. |
@@ -169,15 +169,25 @@ Once the element has a size or a `fit`:
 
 ### Onion skinning
 
-Use `onion-before` or `onion-after` to compare the current frame with its neighbours as you step through an animation.
+Use `onion-before` and `onion-after` to compare the current frame with its neighbours as you step through an animation. Give each the number of frames to show, or leave out the value to show one.
 
 ```HTML
-<frame-seq src="walk/walk[0001-0008].png" onion-before onion-after></frame-seq>
+<frame-seq src="walk/walk[0001-0008].png" onion-before="2" onion-after></frame-seq>
 ```
 
-On frame 3 this shows frames 2 and 4 over it at 25% opacity. Set `--frame-seq-onion-opacity` to change the opacity. Only the current frame determines the size and receives input.
+On frame 4 this shows frames 2, 3 and 5 over it. The nearest frames have 25% opacity, the next ones half of that, the ones after a third, and so on. Set `--frame-seq-onion-opacity` to change the opacity of the nearest.
+
+Only the current frame affects the layout and receives input. The overlays take its position and size, and images are scaled to fit that without being stretched, unless `fit` says otherwise.
 
 The overlays follow the [frame order](#frame-order), regardless of playback direction. They stop at the first and last frames, even when looping.
+
+Nested frames have a `data-frame-seq-onion` attribute while they are overlays, giving their position relative to the current frame. You can use it to tell the two sides apart:
+
+```css
+frame-seq > [data-frame-seq-onion^="-"] { filter: sepia(1) saturate(5); }
+```
+
+This uses CSS anchor positioning. In browsers without it, turning onion skinning on can change the layout of an element with no size set, and the overlays don't line up if you centre the frames with CSS or they differ in size.
 
 
 
@@ -259,7 +269,7 @@ For an animation with controls, wrap it in a `<frame-seq-player>`. This needs th
 
 This adds play/pause, stop, previous and next frame, a scrubber, a frame counter and a loop toggle.
 
-Add the `advanced` attribute for a second row of controls for animators. It includes first and last frame, reverse, ping-pong, [onion skinning](#onion-skinning) and frame rate. It is also a property, `player.advanced`.
+Add the `advanced` attribute for a second row of controls for animators. It includes first and last frame, reverse, ping-pong, [onion skinning](#onion-skinning) and frame rate. The onion skinning buttons show one frame, or as many as you have set on the `<frame-seq>`. It is also a property, `player.advanced`.
 
 ```HTML
 <frame-seq-player advanced> ... </frame-seq-player>

@@ -126,6 +126,26 @@ describe('<frame-seq-player>', () => {
         expect(button.getAttribute('aria-pressed')).toBe('false');
     });
 
+    it.each(['before', 'after'])('turns the onion skin %s back on with the same number of frames', direction => {
+        const { player, seq, part } = mount(`onion-${direction}="3"`);
+        const property = direction === 'before' ? 'onionBefore' : 'onionAfter';
+        const button = part(`onion-${direction}-button`);
+        expect(button.getAttribute('aria-pressed')).toBe('true');
+        button.click();
+        expect(seq[property]).toBe(0);
+        expect(button.getAttribute('aria-pressed')).toBe('false');
+        button.click();
+        expect(seq[property]).toBe(3);
+        // A different animation doesn't inherit the count.
+        const other = document.createElement('frame-seq');
+        other.append(document.createElement('span'));
+        seq.remove();
+        player.append(other);
+        player.shadowRoot.querySelector('slot').dispatchEvent(new Event('slotchange'));
+        button.click();
+        expect(other[property]).toBe(1);
+    });
+
     it.each(['reverse', 'pingpong'])('toggles %s and follows the attribute', property => {
         const { seq, part } = mount();
         const button = part(`${property}-button`);

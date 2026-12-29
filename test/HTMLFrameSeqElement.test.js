@@ -898,24 +898,59 @@ describe('<frame-seq>', () => {
         it('shows either neighbour or both, without changing the playhead', async () => {
             const el = mount();
             el.gotoAndPause(3);
-            el.onionBefore = true;
+            el.onionBefore = 1;
             await nextFrame();
             expect(el.hasAttribute('onion-before')).toBe(true);
             expect(visible(el)).toEqual(['2', '3']);
             el.setAttribute('onion-after', '');
             await nextFrame();
-            expect(el.onionAfter).toBe(true);
+            expect(el.onionAfter).toBe(1);
             expect(visible(el)).toEqual(['2', '3', '4']);
             expect(el.children[2].hasAttribute('inert')).toBe(false);
-            el.onionBefore = false;
+            el.onionBefore = 0;
             await nextFrame();
             expect(visible(el)).toEqual(['3', '4']);
-            el.onionAfter = false;
+            el.onionAfter = 0;
             await nextFrame();
             expect(visible(el)).toEqual(['3']);
             expect(el.querySelector('[inert]')).toBeNull();
             expect(el.currentFrame).toBe(3);
             expect(el.paused).toBe(true);
+        });
+
+        it('shows the number of frames asked for on each side, marked with their offsets', async () => {
+            const el = mount('onion-before="2" onion-after="3"', 9);
+            const offsets = () => [...el.children].map(frame => frame.getAttribute('data-frame-seq-onion'));
+            const distances = () => [...el.children].map(frame => frame.style.getPropertyValue('--frame-seq-onion-distance'));
+            el.gotoAndPause(4);
+            await nextFrame();
+            expect(visible(el)).toEqual(['2', '3', '4', '5', '6', '7']);
+            expect(offsets()).toEqual([null, '-2', '-1', null, '1', '2', '3', null, null]);
+            expect(distances()).toEqual(['', '2', '1', '', '1', '2', '3', '', '']);
+            el.currentFrame = 8;
+            await nextFrame();
+            expect(visible(el)).toEqual(['6', '7', '8', '9']);
+            expect(offsets()).toEqual([null, null, null, null, null, '-2', '-1', null, '1']);
+            expect(distances()).toEqual(['', '', '', '', '', '2', '1', '', '1']);
+        });
+
+        it.each([
+            [null, 0, false], ['', 1, false], ['0', 0, false], ['3', 3, false], ['2.9', 2, false],
+            ['-1', 1, true], ['lots', 1, true], ['Infinity', 1, true],
+        ])('reads a count of %o as %i', (value, count, warns) => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const el = mount();
+            for(const [name, property] of [['onion-before', 'onionBefore'], ['onion-after', 'onionAfter']])
+            {
+                warn.mockClear();
+                if(value !== null)
+                {
+                    el.setAttribute(name, value);
+                }
+                expect(el[property]).toBe(count);
+                expect(warn).toHaveBeenCalledTimes(warns ? 1 : 0);
+            }
+            warn.mockRestore();
         });
 
         it('uses sorted frame numbers and stops at both ends even when looping', async () => {
@@ -960,7 +995,7 @@ describe('<frame-seq>', () => {
             const frame = el.children[1];
             frame.style.opacity = '0.8';
             frame.setAttribute('inert', '');
-            el.onionAfter = true;
+            el.onionAfter = 1;
             await nextFrame();
             el.nextFrame();
             await nextFrame();
