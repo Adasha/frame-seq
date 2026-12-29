@@ -16,7 +16,7 @@ This adds play/pause, stop, previous and next frame, a scrubber, a frame counter
 
 ## Advanced mode
 
-Add the `advanced` attribute for a second row of controls for animators. It includes first and last frame, reverse, ping-pong, [onion skinning](onion-skinning.md) and frame rate. The onion skinning buttons show one frame, or as many as you have set on the `<frame-seq>`. The attribute is also a property, `player.advanced`.
+Add the `advanced` attribute for a second row of controls for animators. It includes first and last frame, reverse, ping-pong, [onion skinning](onion-skinning.md) and frame rate. Onion before and Onion after show one frame, or as many as you have set on the `<frame-seq>`. Onion loop [continues them past the ends](onion-skinning.md#looping), and is only available while looping without ping-pong. The attribute is also a property, `player.advanced`.
 
 ```HTML
 <frame-seq-player advanced> ... </frame-seq-player>

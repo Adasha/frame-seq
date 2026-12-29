@@ -239,7 +239,7 @@ function isImageReady(img)
  */
 class HTMLFrameSeqElement extends HTMLElement
 {
-    static observedAttributes = ['autoplay', 'buffer', 'data-sorting', 'firstframe', 'fit', 'fps', 'height', 'loop', 'onion-after', 'onion-before', 'pingpong', 'preload', 'reverse', 'src', 'width'];
+    static observedAttributes = ['autoplay', 'buffer', 'data-sorting', 'firstframe', 'fit', 'fps', 'height', 'loop', 'onion-after', 'onion-before', 'onion-loop', 'pingpong', 'preload', 'reverse', 'src', 'width'];
 
     #slot;
     #boxStyles = new CSSStyleSheet();
@@ -441,6 +441,21 @@ class HTMLFrameSeqElement extends HTMLElement
     set onionAfter(value)
     {
         this.setAttribute('onion-after', value);
+    }
+
+    /**
+     * Whether overlays carry on past either end from the other, while 'loop' is set. Has no
+     * effect with 'pingpong', as playback then turns around instead of jumping between the ends.
+     * @type {boolean}
+     */
+    get onionLoop()
+    {
+        return this.hasAttribute('onion-loop');
+    }
+
+    set onionLoop(value)
+    {
+        this.toggleAttribute('onion-loop', Boolean(value));
     }
 
     get reverse()
@@ -759,6 +774,11 @@ class HTMLFrameSeqElement extends HTMLElement
         else if(name === 'src' && newValue !== oldValue)
         {
             this.#applySrc(newValue);
+        }
+
+        if(this.isConnected && (name === 'onion-loop' || (this.onionLoop && (name === 'loop' || name === 'pingpong'))))
+        {
+            this.#requestRender();
         }
         // 'preload' and 'autoplay' are applied on connection; the rest are read on demand.
         this.#emitStateChanged();
@@ -1212,6 +1232,8 @@ class HTMLFrameSeqElement extends HTMLElement
             this.#applySize();
         }
 
+        const total = frames.length;
+        const wraps = this.onionLoop && this.loop && !this.pingpong;
         const current = this.#currentFrame - 1;
         if(before || after)
         {
@@ -1219,7 +1241,14 @@ class HTMLFrameSeqElement extends HTMLElement
             this.#onionAnchor.toggleAttribute('data-frame-seq-onion-anchor', true);
         }
         frames.forEach((frame, i) => {
-            const offset = i - current;
+            let offset = i - current;
+            if(wraps)
+            {
+                // A frame in reach from both sides goes on the nearer one, or before if equal.
+                const ahead = (offset + total) % total;
+                const behind = ahead - total;
+                offset = ahead <= after && (ahead < -behind || behind < -before) ? ahead : behind;
+            }
             const visible = offset >= -before && offset <= after;
             if(visible && offset !== 0)
             {

@@ -338,7 +338,7 @@
         </div>
 
         <h2>Onion skinning</h2>
-        <p>These start paused partway through. The faded frames should line up with the current one.</p>
+        <p>These start paused partway through, except where they say otherwise. The faded frames should line up with the current one.</p>
         <div class="examples" id="onion">
             <section id="onion-counts">
                 <h3>Two before, one after</h3>
@@ -349,6 +349,18 @@
                 <div class="actions">
                     <button type="button" data-call>prevFrame()</button>
                     <button type="button" data-call>nextFrame()</button>
+                </div>
+            </section>
+            <section id="onion-loop">
+                <h3>Looping</h3>
+                <p>Starts on the first frame, with two faded poses from the end and one from the start. The last frame has two before it and the first frame after it.</p>
+                <div class="live">
+                    <frame-seq src="walk/walk[0001-0008].png" width="320" height="320" loop onion-loop onion-before="2" onion-after></frame-seq>
+                </div>
+                <div class="actions">
+                    <button type="button" data-call>gotoAndPause(1)</button>
+                    <button type="button" data-call>gotoAndPause(8)</button>
+                    <button type="button" data-call>play()</button>
                 </div>
             </section>
             <section id="onion-many">
@@ -421,7 +433,7 @@
             </section>
             <section id="player-advanced">
                 <h3>Advanced</h3>
-                <p>Step to the middle of the walk. Toggle Onion before and Onion after to compare the poses on either side.</p>
+                <p>Step to the middle of the walk. Toggle Onion before and Onion after to compare the poses on either side. On the first and last frames, Onion loop shows the pose from the other end. Turning Loop off or Ping-pong on disables it.</p>
                 <div class="live">
                     <frame-seq-player advanced>
                         <frame-seq src="walk/walk[0001-0008].png" width="320" height="320" fps="12" loop></frame-seq>
@@ -450,7 +462,7 @@
             // Show each example's markup. Runs before the elements are defined, as they change it.
             for(const live of document.querySelectorAll('.live'))
             {
-                const lines = live.innerHTML.replace(/ (autoplay|loop|reverse|pingpong|preload|advanced|onion-before|onion-after)=""/g, ' $1').split('\n').filter(line => line.trim());
+                const lines = live.innerHTML.replace(/ (autoplay|loop|reverse|pingpong|preload|advanced|onion-before|onion-after|onion-loop)=""/g, ' $1').split('\n').filter(line => line.trim());
                 const indent = lines[0].search(/\S/);
                 const code = document.createElement('pre');
                 code.textContent = lines.map(line => line.slice(indent)).join('\n');
@@ -470,7 +482,7 @@
                 pauseAll();
             }
 
-            for(const seq of document.querySelectorAll('#onion frame-seq'))
+            for(const seq of document.querySelectorAll('#onion frame-seq:not([onion-loop])'))
             {
                 seq.gotoAndPause(Math.ceil(seq.totalFrames / 2));
             }

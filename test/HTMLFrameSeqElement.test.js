@@ -1027,7 +1027,67 @@ describe('<frame-seq>', () => {
             warn.mockRestore();
         });
 
-        it('uses sorted frame numbers and stops at both ends even when looping', async () => {
+        describe('with onion-loop', () => {
+            const offsets = el => [...el.children].map(frame => frame.getAttribute('data-frame-seq-onion'));
+
+            it('carries on past both ends', async () => {
+                const el = mount('loop onion-loop onion-before="2" onion-after', 6);
+                expect(offsets(el)).toEqual([null, '1', null, null, '-2', '-1']);
+                expect(visible(el)).toEqual(['1', '2', '5', '6']);
+                expect(el.children[4].style.getPropertyValue('--frame-seq-onion-strength')).toBe('0.5');
+                el.currentFrame = 6;
+                await nextFrame();
+                expect(offsets(el)).toEqual(['1', null, null, '-2', '-1', null]);
+                el.currentFrame = 3;
+                await nextFrame();
+                expect(offsets(el)).toEqual(['-2', '-1', null, '1', null, null]);
+            });
+
+            it('follows the frame order', () => {
+                const el = mount('loop onion-loop onion-before data-sorting="reverse"');
+                expect(visible(el)).toEqual(['1', '5']);
+            });
+
+            it('styles generated overlays by the side they are on', () => {
+                const el = mount('src="walk[1-4].png" loop onion-loop onion-before onion-after');
+                const parts = [...el.shadowRoot.querySelectorAll('img')].map(img => img.getAttribute('part'));
+                expect(parts).toEqual(['frame', 'frame onion-after', 'frame', 'frame onion-before']);
+            });
+
+            it.each([
+                ['onion-before="9" onion-after="9"', 6, [null, '1', '2', '-3', '-2', '-1']],
+                ['onion-before="1" onion-after="9"', 6, [null, '1', '2', '3', '4', '-1']],
+                ['onion-before="9"', 6, [null, '-5', '-4', '-3', '-2', '-1']],
+                ['onion-after="9"', 6, [null, '1', '2', '3', '4', '5']],
+                ['onion-before onion-after', 2, [null, '-1']],
+                ['onion-before onion-after', 1, [null]],
+            ])('shows each frame once, on the nearer side in reach: %s of %i', (attrs, frames, expected) => {
+                expect(offsets(mount(`loop onion-loop ${attrs}`, frames))).toEqual(expected);
+            });
+
+            it('only applies while looping without pingpong, updating as they change', async () => {
+                const el = mount('onion-loop onion-before');
+                expect(visible(el)).toEqual(['1']);
+                el.loop = true;
+                await nextFrame();
+                expect(visible(el)).toEqual(['1', '5']);
+                el.pingpong = true;
+                await nextFrame();
+                expect(visible(el)).toEqual(['1']);
+                el.pingpong = false;
+                await nextFrame();
+                expect(visible(el)).toEqual(['1', '5']);
+                el.onionLoop = false;
+                await nextFrame();
+                expect(el.hasAttribute('onion-loop')).toBe(false);
+                expect(visible(el)).toEqual(['1']);
+                el.onionLoop = true;
+                await nextFrame();
+                expect(visible(el)).toEqual(['1', '5']);
+            });
+        });
+
+        it('uses sorted frame numbers and stops at both ends when looping without onion-loop', async () => {
             const el = mount('onion-before onion-after loop data-sorting="reverse"');
             expect(visible(el)).toEqual(['4', '5']);
             expect(el.children[3].hasAttribute('inert')).toBe(true);

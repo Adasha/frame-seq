@@ -170,6 +170,7 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         onionButtons.append(
             this.#createTextToggle('onionBefore', 'Onion before', 'onion-before'),
             this.#createTextToggle('onionAfter', 'Onion after', 'onion-after'),
+            this.#createTextToggle('onionLoop', 'Onion loop', 'onion-loop'),
         );
 
         this.#advancedRow = document.createElement('div');
@@ -391,6 +392,11 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         for(const control of this.#controls.querySelectorAll('button, input'))
         {
             control.disabled = total === 0;
+        }
+        if(!seq?.loop || seq.pingpong)
+        {
+            // It has no effect.
+            this.#toggles.get('onionLoop').disabled = true;
         }
 
         // Don't show the temporary pause while scrubbing.
