@@ -934,6 +934,19 @@ describe('<frame-seq>', () => {
             expect(distances()).toEqual(['', '', '', '', '', '2', '1', '', '1']);
         });
 
+        it('has no limit on the number of frames, other than the length of the sequence', async () => {
+            const el = mount('onion-before="1000" onion-after="1000"', 50);
+            el.gotoAndPause(20);
+            await nextFrame();
+            expect(visible(el)).toHaveLength(50);
+            expect(el.children[0].getAttribute('data-frame-seq-onion')).toBe('-19');
+            expect(el.children[49].getAttribute('data-frame-seq-onion')).toBe('30');
+            el.onionBefore = 12;
+            el.onionAfter = 0;
+            await nextFrame();
+            expect(visible(el)).toHaveLength(13);
+        });
+
         it.each([
             [null, 0, false], ['', 1, false], ['0', 0, false], ['3', 3, false], ['2.9', 2, false],
             ['-1', 1, true], ['lots', 1, true], ['Infinity', 1, true],

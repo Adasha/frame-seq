@@ -24,6 +24,8 @@ const STYLES = `
         gap: 2px;
     }
     [part=advanced] { flex-wrap: wrap; }
+    /* Buttons that stay on the same line when the row wraps. */
+    .group { display: flex; flex: none; gap: 2px; }
     [part=advanced][hidden] { display: none; }
     button {
         display: grid;
@@ -166,6 +168,13 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         row.className = 'row';
         row.append(this.#playButton, stopButton, prevButton, nextButton, this.#scrubber, this.#counter, loopButton);
 
+        const onionButtons = document.createElement('div');
+        onionButtons.className = 'group';
+        onionButtons.append(
+            this.#createTextToggle('onionBefore', 'Onion before', 'onion-before'),
+            this.#createTextToggle('onionAfter', 'Onion after', 'onion-after'),
+        );
+
         this.#advancedRow = document.createElement('div');
         this.#advancedRow.className = 'row';
         this.#advancedRow.part = 'advanced';
@@ -175,8 +184,7 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
             this.#createButton('last', 'Last frame', () => this.#seq.gotoAndPause(this.#seq.totalFrames)),
             this.#createTextToggle('reverse', 'Reverse'),
             this.#createTextToggle('pingpong', 'Ping-pong'),
-            this.#createTextToggle('onionBefore', 'Onion before', 'onion-before'),
-            this.#createTextToggle('onionAfter', 'Onion after', 'onion-after'),
+            onionButtons,
             this.#createFpsField(),
         );
 

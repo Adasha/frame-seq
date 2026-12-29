@@ -118,6 +118,9 @@ describe('<frame-seq-player>', () => {
         const { seq, part, advanced } = mount();
         const button = part(`onion-${direction}-button`);
         expect(advanced.contains(button)).toBe(true);
+        // Kept together when the row wraps.
+        expect(button.parentElement).toBe(part('onion-before-button').parentElement);
+        expect(button.parentElement).not.toBe(advanced);
         expect(button.getAttribute('aria-pressed')).toBe('false');
         button.click();
         expect(seq.hasAttribute(`onion-${direction}`)).toBe(true);
