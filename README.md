@@ -1,4 +1,6 @@
 # frame-seq
+v1.1.0
+
 A declarative, framework-agnostic element for nested image sequences.
 
 See the [examples](https://lab.adasha.com/components/frame-seq/).
