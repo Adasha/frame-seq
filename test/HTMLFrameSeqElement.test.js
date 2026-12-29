@@ -957,6 +957,24 @@ describe('<frame-seq>', () => {
             replaceSync.mockRestore();
         });
 
+        it('attaches overlays to the current frame only, as Safari freezes if hidden frames are anchors', async () => {
+            const el = mount('onion-before onion-after', 6);
+            const anchors = () => [...el.querySelectorAll('[data-frame-seq-onion-anchor]')].map(frame => frame.textContent);
+            expect(anchors()).toEqual(['1']);
+            el.gotoAndPause(4);
+            await nextFrame();
+            expect(anchors()).toEqual(['4']);
+            const removed = el.children[3];
+            removed.remove();
+            await nextFrame();
+            expect(removed.hasAttribute('data-frame-seq-onion-anchor')).toBe(false);
+            expect(anchors()).toEqual(['5']);
+            el.onionBefore = 0;
+            el.onionAfter = 0;
+            await nextFrame();
+            expect(anchors()).toEqual([]);
+        });
+
         it('names the parts of generated overlays by side, leaving the parts of nested frames alone', async () => {
             const el = mount('src="walk[1-5].png" onion-before="2" onion-after');
             const parts = () => [...el.shadowRoot.querySelectorAll('img')].map(img => img.getAttribute('part'));

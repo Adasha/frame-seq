@@ -48,7 +48,7 @@ const DEFAULT_ONION_FRAMES = 1;
 // Overlays are placed over the current frame, which alone decides the layout. They are above
 // it so that they show even over opaque images.
 // Most of this is !important so that page styles for the frames can't move the overlays.
-// Hidden frames also match the anchor rule but have no box, so can't be the anchor.
+// Only the current frame may have the anchor name: Safari freezes if hidden frames have it too.
 // Browsers without anchor positioning need the element to be a grid, which can change its
 // layout, and their overlays don't follow a current frame that the page has centred.
 const ONION_STYLES = `
@@ -61,7 +61,7 @@ const ONION_STYLES = `
     /* :where() lets the element's own 'fit' take over. */
     ::slotted(:where([data-frame-seq-onion])), :where([part~=frame][data-frame-seq-onion]) { object-fit: contain; }
     @supports (top: anchor(top)) {
-        ::slotted(:not([data-frame-seq-onion])), [part~=frame]:not([data-frame-seq-onion]) {
+        ::slotted([data-frame-seq-onion-anchor]), [part~=frame][data-frame-seq-onion-anchor] {
             anchor-name: --frame-seq-current;
         }
         ::slotted([data-frame-seq-onion][inert]), [part~=frame][data-frame-seq-onion][inert] {
@@ -261,6 +261,8 @@ class HTMLFrameSeqElement extends HTMLElement
     #onionReach = { before: 0, after: 0 };
     // The frames shown as overlays, and whether each was already inert.
     #onionFrames = new Map();
+    // The current frame, while overlays are attached to it.
+    #onionAnchor = null;
     #currentFrame = 1;
     /** @type {PlaybackState} */
     #state = 'stopped';
@@ -1211,6 +1213,8 @@ class HTMLFrameSeqElement extends HTMLElement
             }
         }
         this.#onionFrames.clear();
+        this.#onionAnchor?.removeAttribute('data-frame-seq-onion-anchor');
+        this.#onionAnchor = null;
     }
 
     #render()
@@ -1237,6 +1241,11 @@ class HTMLFrameSeqElement extends HTMLElement
         }
 
         const current = this.#currentFrame - 1;
+        if(before || after)
+        {
+            this.#onionAnchor = frames[current];
+            this.#onionAnchor.toggleAttribute('data-frame-seq-onion-anchor', true);
+        }
         frames.forEach((frame, i) => {
             const offset = i - current;
             const visible = offset >= -before && offset <= after;

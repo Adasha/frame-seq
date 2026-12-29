@@ -30,7 +30,7 @@ const ONION_STYLES = `
     /* :where() lets the element's own 'fit' take over. */
     ::slotted(:where([data-frame-seq-onion])), :where([part~=frame][data-frame-seq-onion]) { object-fit: contain; }
     @supports (top: anchor(top)) {
-        ::slotted(:not([data-frame-seq-onion])), [part~=frame]:not([data-frame-seq-onion]) {
+        ::slotted([data-frame-seq-onion-anchor]), [part~=frame][data-frame-seq-onion-anchor] {
             anchor-name: --frame-seq-current;
         }
         ::slotted([data-frame-seq-onion][inert]), [part~=frame][data-frame-seq-onion][inert] {
@@ -128,6 +128,8 @@ class HTMLFrameSeqElement extends HTMLElement {
   #onionReach = { before: 0, after: 0 };
   // The frames shown as overlays, and whether each was already inert.
   #onionFrames = /* @__PURE__ */ new Map();
+  // The current frame, while overlays are attached to it.
+  #onionAnchor = null;
   #currentFrame = 1;
   /** @type {PlaybackState} */
   #state = "stopped";
@@ -812,6 +814,8 @@ class HTMLFrameSeqElement extends HTMLElement {
       }
     }
     this.#onionFrames.clear();
+    this.#onionAnchor?.removeAttribute("data-frame-seq-onion-anchor");
+    this.#onionAnchor = null;
   }
   #render() {
     this.#cancelRender();
@@ -828,6 +832,10 @@ class HTMLFrameSeqElement extends HTMLElement {
       this.#applySize();
     }
     const current = this.#currentFrame - 1;
+    if (before || after) {
+      this.#onionAnchor = frames[current];
+      this.#onionAnchor.toggleAttribute("data-frame-seq-onion-anchor", true);
+    }
     frames.forEach((frame, i) => {
       const offset = i - current;
       const visible = offset >= -before && offset <= after;
