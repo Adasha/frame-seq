@@ -72,7 +72,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "docs": "jsdoc src -d docs",
+    "docs": "jsdoc src -d docs/api",
     "prepublishOnly": "npm run lint && npm test && npm run build"
   },
   "engines": {
