@@ -25,7 +25,6 @@ const ONION_STYLES = `
     ::slotted([data-frame-seq-onion][inert]), [part=frame][data-frame-seq-onion][inert] {
         position: absolute !important;
         z-index: 1 !important;
-        opacity: calc(var(--frame-seq-onion-opacity, 0.25) / var(--frame-seq-onion-distance, 1)) !important;
         pointer-events: none !important;
     }
     /* :where() lets the element's own 'fit' take over. */
@@ -54,6 +53,19 @@ const ONION_STYLES = `
             grid-area: 1 / 1 / 2 / 2 !important;
         }
     }`;
+function getOnionFadeStyles(before, after) {
+  const sides = Math.sign(before) + Math.sign(after);
+  const getRule = (fade2, strength2) => {
+    const total = `(${before + after} / (${fade2} + 1) + ${sides / 2})`;
+    return `::slotted([data-frame-seq-onion][inert]), [part=frame][data-frame-seq-onion][inert] {
+            opacity: calc(var(--frame-seq-onion-opacity, min(0.25, 1.1 / ${total})) * ${strength2}) !important;
+        }`;
+  };
+  const strength = "var(--frame-seq-onion-strength, 1)";
+  const fade = "max(0, var(--frame-seq-onion-fade, 1))";
+  return `${getRule(1, strength)}
+        @supports (opacity: pow(1, 1)) { ${getRule(fade, `pow(${strength}, ${fade})`)} }`;
+}
 const BOX_STYLES = `
     :host { display: inline-grid; grid-template: 100% / 100%; min-height: 0; overflow: clip; }
     :host([hidden]) { display: none; }
@@ -112,7 +124,8 @@ class HTMLFrameSeqElement extends HTMLElement {
   static observedAttributes = ["autoplay", "buffer", "data-sorting", "firstframe", "fit", "fps", "height", "loop", "onion-after", "onion-before", "pingpong", "preload", "reverse", "src", "width"];
   #slot;
   #boxStyles = new CSSStyleSheet();
-  #onionEnabled = false;
+  // The most overlays there can be on each side of the current frame.
+  #onionReach = { before: 0, after: 0 };
   // The frames shown as overlays, and whether each was already inert.
   #onionFrames = /* @__PURE__ */ new Map();
   #currentFrame = 1;
@@ -563,7 +576,8 @@ class HTMLFrameSeqElement extends HTMLElement {
     const box = !width && !height && !this.hasAttribute("fit") ? "" : `${BOX_STYLES}
             :host { ${width && `width: ${width};`} ${height && `height: ${height};`} ${ratio} }
             ::slotted(*), [part=frame] { object-fit: ${this.fit}; }`;
-    this.#boxStyles.replaceSync(this.#onionEnabled ? ONION_STYLES + box : box);
+    const { before, after } = this.#onionReach;
+    this.#boxStyles.replaceSync(before || after ? ONION_STYLES + getOnionFadeStyles(before, after) + box : box);
   }
   /**
    * Replace the generated images with those for a new 'src' pattern.
@@ -777,17 +791,18 @@ class HTMLFrameSeqElement extends HTMLElement {
    * Turn a frame into an overlay.
    * @param {HTMLElement | SVGElement} frame
    * @param {number} offset Its position relative to the current frame, e.g. -2.
+   * @param {number} strength How strongly to show it, up to 1.
    */
-  #addOnionFrame(frame, offset) {
+  #addOnionFrame(frame, offset, strength) {
     this.#onionFrames.set(frame, frame.hasAttribute("inert"));
     frame.setAttribute("data-frame-seq-onion", offset);
-    frame.style.setProperty("--frame-seq-onion-distance", Math.abs(offset));
+    frame.style.setProperty("--frame-seq-onion-strength", strength);
     frame.toggleAttribute("inert", true);
   }
   #clearOnionFrames() {
     for (const [frame, inert] of this.#onionFrames) {
       frame.removeAttribute("data-frame-seq-onion");
-      frame.style.removeProperty("--frame-seq-onion-distance");
+      frame.style.removeProperty("--frame-seq-onion-strength");
       frame.toggleAttribute("inert", inert);
     }
     this.#onionFrames.clear();
@@ -799,11 +814,11 @@ class HTMLFrameSeqElement extends HTMLElement {
       this.dispatchEvent(new Event("enterFrame"));
     }
     this.#clearOnionFrames();
-    const before = this.isConnected ? this.onionBefore : 0;
-    const after = this.isConnected ? this.onionAfter : 0;
-    const enabled = before > 0 || after > 0;
-    if (enabled !== this.#onionEnabled) {
-      this.#onionEnabled = enabled;
+    const most = this.isConnected ? Math.max(0, frames.length - 1) : 0;
+    const before = Math.min(this.onionBefore, most);
+    const after = Math.min(this.onionAfter, most);
+    if (before !== this.#onionReach.before || after !== this.#onionReach.after) {
+      this.#onionReach = { before, after };
       this.#applySize();
     }
     const current = this.#currentFrame - 1;
@@ -811,7 +826,8 @@ class HTMLFrameSeqElement extends HTMLElement {
       const offset = i - current;
       const visible = offset >= -before && offset <= after;
       if (visible && offset !== 0) {
-        this.#addOnionFrame(frame, offset);
+        const reach = offset < 0 ? before : after;
+        this.#addOnionFrame(frame, offset, (reach + 1 - Math.abs(offset)) / reach);
       }
       frame.style.display = visible ? "" : "none";
     });

@@ -175,7 +175,20 @@ Use `onion-before` and `onion-after` to compare the current frame with its neigh
 <frame-seq src="walk/walk[0001-0008].png" onion-before="2" onion-after></frame-seq>
 ```
 
-On frame 4 this shows frames 2, 3 and 5 over it. The nearest frames have 25% opacity, the next ones half of that, the ones after a third, and so on. Set `--frame-seq-onion-opacity` to change the opacity of the nearest.
+On frame 4 this shows frames 2, 3 and 5 over it. You can show as many frames as you like. They fade evenly with distance, and get fainter overall as you show more, so that the current frame stays visible.
+
+To control this yourself, set these in CSS:
+
+| Property | Default | Description |
+|---|---|---|
+| `--frame-seq-onion-opacity` | up to `0.25`, less with more frames | The opacity of the nearest frames. |
+| `--frame-seq-onion-fade` | `1` | How quickly frames fade with distance. `0` shows them all equally, and higher numbers fade faster. |
+
+For example, this leaves a strong, even trail:
+
+```HTML
+<frame-seq src="walk/walk[0001-0008].png" onion-before="7" style="--frame-seq-onion-opacity: 0.4; --frame-seq-onion-fade: 0"></frame-seq>
+```
 
 Only the current frame affects the layout and receives input. The overlays take its position and size, and images are scaled to fit that without being stretched, unless `fit` says otherwise.
 

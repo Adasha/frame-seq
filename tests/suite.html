@@ -349,6 +349,14 @@
                     <button type="button" data-call>nextFrame()</button>
                 </div>
             </section>
+            <section id="onion-many">
+                <h3>Every frame</h3>
+                <p>The current pose is still clear on the left. On the right, the faded poses are stronger, and all equally so.</p>
+                <div class="live">
+                    <frame-seq src="walk/walk[0001-0008].png" width="150" height="150" onion-before="7" onion-after="7"></frame-seq>
+                    <frame-seq src="walk/walk[0001-0008].png" width="150" height="150" onion-before="7" onion-after="7" style="--frame-seq-onion-opacity: 0.2; --frame-seq-onion-fade: 0"></frame-seq>
+                </div>
+            </section>
             <section id="onion-padding">
                 <h3>With padding</h3>
                 <p>The faded poses are the same size and height as the darker one.</p>

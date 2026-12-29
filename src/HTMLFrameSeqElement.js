@@ -46,7 +46,7 @@ const FITS = ['contain', 'cover', 'fill', 'none', 'scale-down'];
 const DEFAULT_ONION_FRAMES = 1;
 
 // Overlays are placed over the current frame, which alone decides the layout. They are above
-// it so that they show even over opaque images, and fade with their distance from it.
+// it so that they show even over opaque images.
 // Most of this is !important so that page styles for the frames can't move the overlays.
 // Hidden frames also match the anchor rule but have no box, so can't be the anchor.
 // Browsers without anchor positioning need the element to be a grid, which can change its
@@ -56,7 +56,6 @@ const ONION_STYLES = `
     ::slotted([data-frame-seq-onion][inert]), [part=frame][data-frame-seq-onion][inert] {
         position: absolute !important;
         z-index: 1 !important;
-        opacity: calc(var(--frame-seq-onion-opacity, 0.25) / var(--frame-seq-onion-distance, 1)) !important;
         pointer-events: none !important;
     }
     /* :where() lets the element's own 'fit' take over. */
@@ -85,6 +84,31 @@ const ONION_STYLES = `
             grid-area: 1 / 1 / 2 / 2 !important;
         }
     }`;
+
+/**
+ * Styles that fade the overlays. Each has a strength, from 1 for the nearest down to almost 0,
+ * so the fade stretches over however many there are. By default the more there are, the fainter
+ * they all are: opaque overlays with opacities adding up to 1.1 (ln 3) leave about a third of
+ * the current frame showing through.
+ * @param {number} before The most overlays there can be before the current frame.
+ * @param {number} after The most there can be after it.
+ * @returns {string}
+ */
+function getOnionFadeStyles(before, after)
+{
+    const sides = Math.sign(before) + Math.sign(after);
+    const getRule = (fade, strength) => {
+        // Close to the sum of the strengths, which CSS can't add up itself. Exact for a fade of 1.
+        const total = `(${before + after} / (${fade} + 1) + ${sides / 2})`;
+        return `::slotted([data-frame-seq-onion][inert]), [part=frame][data-frame-seq-onion][inert] {
+            opacity: calc(var(--frame-seq-onion-opacity, min(0.25, 1.1 / ${total})) * ${strength}) !important;
+        }`;
+    };
+    const strength = 'var(--frame-seq-onion-strength, 1)';
+    const fade = 'max(0, var(--frame-seq-onion-fade, 1))';
+    return `${getRule(1, strength)}
+        @supports (opacity: pow(1, 1)) { ${getRule(fade, `pow(${strength}, ${fade})`)} }`;
+}
 
 // Lays frames out in a box of the element's own size. Used only when it has one.
 // Page styles beat :host and ::slotted, so a page can still set its own size, display or
@@ -233,7 +257,8 @@ class HTMLFrameSeqElement extends HTMLElement
 
     #slot;
     #boxStyles = new CSSStyleSheet();
-    #onionEnabled = false;
+    // The most overlays there can be on each side of the current frame.
+    #onionReach = { before: 0, after: 0 };
     // The frames shown as overlays, and whether each was already inert.
     #onionFrames = new Map();
     #currentFrame = 1;
@@ -870,7 +895,8 @@ class HTMLFrameSeqElement extends HTMLElement
         const box = !width && !height && !this.hasAttribute('fit') ? '' : `${BOX_STYLES}
             :host { ${width && `width: ${width};`} ${height && `height: ${height};`} ${ratio} }
             ::slotted(*), [part=frame] { object-fit: ${this.fit}; }`;
-        this.#boxStyles.replaceSync(this.#onionEnabled ? ONION_STYLES + box : box);
+        const { before, after } = this.#onionReach;
+        this.#boxStyles.replaceSync(before || after ? ONION_STYLES + getOnionFadeStyles(before, after) + box : box);
     }
 
     /**
@@ -1155,12 +1181,13 @@ class HTMLFrameSeqElement extends HTMLElement
      * Turn a frame into an overlay.
      * @param {HTMLElement | SVGElement} frame
      * @param {number} offset Its position relative to the current frame, e.g. -2.
+     * @param {number} strength How strongly to show it, up to 1.
      */
-    #addOnionFrame(frame, offset)
+    #addOnionFrame(frame, offset, strength)
     {
         this.#onionFrames.set(frame, frame.hasAttribute('inert'));
         frame.setAttribute('data-frame-seq-onion', offset);
-        frame.style.setProperty('--frame-seq-onion-distance', Math.abs(offset));
+        frame.style.setProperty('--frame-seq-onion-strength', strength);
         frame.toggleAttribute('inert', true);
     }
 
@@ -1170,7 +1197,7 @@ class HTMLFrameSeqElement extends HTMLElement
         for(const [frame, inert] of this.#onionFrames)
         {
             frame.removeAttribute('data-frame-seq-onion');
-            frame.style.removeProperty('--frame-seq-onion-distance');
+            frame.style.removeProperty('--frame-seq-onion-strength');
             frame.toggleAttribute('inert', inert);
         }
         this.#onionFrames.clear();
@@ -1188,12 +1215,14 @@ class HTMLFrameSeqElement extends HTMLElement
 
         // Change the layout and the visible frames in the same redraw.
         this.#clearOnionFrames();
-        const before = this.isConnected ? this.onionBefore : 0;
-        const after = this.isConnected ? this.onionAfter : 0;
-        const enabled = before > 0 || after > 0;
-        if(enabled !== this.#onionEnabled)
+        // Not limited by how near the current frame is to an end, or the overlays would get
+        // stronger and weaker during playback.
+        const most = this.isConnected ? Math.max(0, frames.length - 1) : 0;
+        const before = Math.min(this.onionBefore, most);
+        const after = Math.min(this.onionAfter, most);
+        if(before !== this.#onionReach.before || after !== this.#onionReach.after)
         {
-            this.#onionEnabled = enabled;
+            this.#onionReach = { before, after };
             this.#applySize();
         }
 
@@ -1203,7 +1232,8 @@ class HTMLFrameSeqElement extends HTMLElement
             const visible = offset >= -before && offset <= after;
             if(visible && offset !== 0)
             {
-                this.#addOnionFrame(frame, offset);
+                const reach = offset < 0 ? before : after;
+                this.#addOnionFrame(frame, offset, (reach + 1 - Math.abs(offset)) / reach);
             }
             frame.style.display = visible ? '' : 'none';
         });

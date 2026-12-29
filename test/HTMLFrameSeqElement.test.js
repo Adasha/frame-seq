@@ -921,17 +921,40 @@ describe('<frame-seq>', () => {
         it('shows the number of frames asked for on each side, marked with their offsets', async () => {
             const el = mount('onion-before="2" onion-after="3"', 9);
             const offsets = () => [...el.children].map(frame => frame.getAttribute('data-frame-seq-onion'));
-            const distances = () => [...el.children].map(frame => frame.style.getPropertyValue('--frame-seq-onion-distance'));
+            const strengths = () => [...el.children].map(frame =>
+                Number(frame.style.getPropertyValue('--frame-seq-onion-strength')).toFixed(2));
             el.gotoAndPause(4);
             await nextFrame();
             expect(visible(el)).toEqual(['2', '3', '4', '5', '6', '7']);
             expect(offsets()).toEqual([null, '-2', '-1', null, '1', '2', '3', null, null]);
-            expect(distances()).toEqual(['', '2', '1', '', '1', '2', '3', '', '']);
+            expect(strengths()).toEqual(['0.00', '0.50', '1.00', '0.00', '1.00', '0.67', '0.33', '0.00', '0.00']);
             el.currentFrame = 8;
             await nextFrame();
             expect(visible(el)).toEqual(['6', '7', '8', '9']);
             expect(offsets()).toEqual([null, null, null, null, null, '-2', '-1', null, '1']);
-            expect(distances()).toEqual(['', '', '', '', '', '2', '1', '', '1']);
+            // The same strengths near the end, where there is only room for one after.
+            expect(strengths()).toEqual(['0.00', '0.00', '0.00', '0.00', '0.00', '0.50', '1.00', '0.00', '1.00']);
+        });
+
+        it('adapts the default opacity to the number of frames asked for, up to the length of the sequence', async () => {
+            const replaceSync = vi.spyOn(CSSStyleSheet.prototype, 'replaceSync');
+            const el = mount('onion-before="2"', 5);
+            // The number of overlays, and half the number of sides they are on.
+            expect(replaceSync.mock.lastCall[0]).toContain('(2 / (1 + 1) + 0.5)');
+            el.onionBefore = 1000;
+            el.onionAfter = 1000;
+            await nextFrame();
+            expect(replaceSync.mock.lastCall[0]).toContain('(8 / (1 + 1) + 1)');
+            // Moving the playhead doesn't change the opacity.
+            replaceSync.mockClear();
+            el.currentFrame = 5;
+            await nextFrame();
+            expect(replaceSync).not.toHaveBeenCalled();
+            el.onionBefore = 0;
+            el.onionAfter = 0;
+            await nextFrame();
+            expect(replaceSync.mock.lastCall[0]).toBe('');
+            replaceSync.mockRestore();
         });
 
         it('has no limit on the number of frames, other than the length of the sequence', async () => {
