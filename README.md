@@ -194,11 +194,23 @@ Only the current frame affects the layout and receives input. The overlays take 
 
 The overlays follow the [frame order](#frame-order), regardless of playback direction. They stop at the first and last frames, even when looping.
 
-Nested frames have a `data-frame-seq-onion` attribute while they are overlays, giving their position relative to the current frame. You can use it to tell the two sides apart:
+You can also style the overlays themselves, on each side separately. How to select them depends on where the frames come from:
+
+| Overlays | Filename pattern | Nested frames |
+|---|---|---|
+| Before | `frame-seq::part(onion-before)` | `frame-seq > [data-frame-seq-onion^="-"]` |
+| After | `frame-seq::part(onion-after)` | `frame-seq > [data-frame-seq-onion]:not([data-frame-seq-onion^="-"])` |
+
+The attribute's value is the frame's position relative to the current one, such as `-2` or `1`.
+
+For example, dark drawings on white paper are clearer if they are multiplied, because the white no longer covers the current frame. This also makes the earlier frames stronger than the later ones:
 
 ```css
-frame-seq > [data-frame-seq-onion^="-"] { filter: sepia(1) saturate(5); }
+frame-seq::part(onion-before) { mix-blend-mode: multiply; --frame-seq-onion-opacity: 0.5; }
+frame-seq::part(onion-after) { mix-blend-mode: multiply; --frame-seq-onion-opacity: 0.2; }
 ```
+
+Overlays blend with the other frames, but not with the page behind the element.
 
 This uses CSS anchor positioning. In browsers without it, turning onion skinning on can change the layout of an element with no size set, and the overlays don't line up if you centre the frames with CSS or they differ in size.
 

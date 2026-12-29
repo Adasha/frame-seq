@@ -957,6 +957,27 @@ describe('<frame-seq>', () => {
             replaceSync.mockRestore();
         });
 
+        it('names the parts of generated overlays by side, leaving the parts of nested frames alone', async () => {
+            const el = mount('src="walk[1-5].png" onion-before="2" onion-after');
+            const parts = () => [...el.shadowRoot.querySelectorAll('img')].map(img => img.getAttribute('part'));
+            el.gotoAndPause(3);
+            await nextFrame();
+            expect(parts()).toEqual(['frame onion-before', 'frame onion-before', 'frame', 'frame onion-after', 'frame']);
+            el.nextFrame();
+            await nextFrame();
+            expect(parts()).toEqual(['frame', 'frame onion-before', 'frame onion-before', 'frame', 'frame onion-after']);
+            el.onionBefore = 0;
+            el.onionAfter = 0;
+            await nextFrame();
+            expect(new Set(parts())).toEqual(new Set(['frame']));
+
+            const nested = mount('onion-after', 2);
+            nested.children[1].setAttribute('part', 'onion-after');
+            nested.nextFrame();
+            await nextFrame();
+            expect(nested.children[1].getAttribute('part')).toBe('onion-after');
+        });
+
         it('has no limit on the number of frames, other than the length of the sequence', async () => {
             const el = mount('onion-before="1000" onion-after="1000"', 50);
             el.gotoAndPause(20);

@@ -24,6 +24,8 @@
             .digits { font: bold 4rem/1.2 system-ui, sans-serif; }
             figure { display: inline-block; margin: 0; text-align: center; font-weight: bold; }
             figure img { display: block; width: 120px; }
+            .multiply::part(onion-before) { mix-blend-mode: multiply; --frame-seq-onion-opacity: 0.5; }
+            .multiply::part(onion-after) { mix-blend-mode: multiply; --frame-seq-onion-opacity: 0.2; }
             .bar { padding: 0.5rem 1rem; border: 2px solid #333; font: bold 2rem/1 system-ui, sans-serif; background: repeating-linear-gradient(45deg, #fff 0 10px, #eef 10px 20px); }
         </style>
     </head>
@@ -355,6 +357,13 @@
                 <div class="live">
                     <frame-seq src="walk/walk[0001-0008].png" width="150" height="150" onion-before="7" onion-after="7"></frame-seq>
                     <frame-seq src="walk/walk[0001-0008].png" width="150" height="150" onion-before="7" onion-after="7" style="--frame-seq-onion-opacity: 0.2; --frame-seq-onion-fade: 0"></frame-seq>
+                </div>
+            </section>
+            <section id="onion-styled">
+                <h3>Styled overlays</h3>
+                <p>The current pose is completely black, and earlier poses are darker than later ones.</p>
+                <div class="live">
+                    <frame-seq class="multiply" src="walk/walk[0001-0008].png" width="320" height="320" onion-before="3" onion-after="3"></frame-seq>
                 </div>
             </section>
             <section id="onion-padding">

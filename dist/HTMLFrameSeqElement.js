@@ -22,18 +22,18 @@ const FITS = ["contain", "cover", "fill", "none", "scale-down"];
 const DEFAULT_ONION_FRAMES = 1;
 const ONION_STYLES = `
     :host { position: relative; isolation: isolate; }
-    ::slotted([data-frame-seq-onion][inert]), [part=frame][data-frame-seq-onion][inert] {
+    ::slotted([data-frame-seq-onion][inert]), [part~=frame][data-frame-seq-onion][inert] {
         position: absolute !important;
         z-index: 1 !important;
         pointer-events: none !important;
     }
     /* :where() lets the element's own 'fit' take over. */
-    ::slotted(:where([data-frame-seq-onion])), :where([part=frame][data-frame-seq-onion]) { object-fit: contain; }
+    ::slotted(:where([data-frame-seq-onion])), :where([part~=frame][data-frame-seq-onion]) { object-fit: contain; }
     @supports (top: anchor(top)) {
-        ::slotted(:not([data-frame-seq-onion])), [part=frame]:not([data-frame-seq-onion]) {
+        ::slotted(:not([data-frame-seq-onion])), [part~=frame]:not([data-frame-seq-onion]) {
             anchor-name: --frame-seq-current;
         }
-        ::slotted([data-frame-seq-onion][inert]), [part=frame][data-frame-seq-onion][inert] {
+        ::slotted([data-frame-seq-onion][inert]), [part~=frame][data-frame-seq-onion][inert] {
             position-anchor: --frame-seq-current !important;
             inset: auto !important;
             top: anchor(top) !important;
@@ -48,7 +48,7 @@ const ONION_STYLES = `
     @supports not (top: anchor(top)) {
         :host { display: inline-grid; overflow: clip; }
         :host([hidden]) { display: none; }
-        ::slotted([data-frame-seq-onion][inert]), [part=frame][data-frame-seq-onion][inert] {
+        ::slotted([data-frame-seq-onion][inert]), [part~=frame][data-frame-seq-onion][inert] {
             inset: 0 !important;
             grid-area: 1 / 1 / 2 / 2 !important;
         }
@@ -57,7 +57,7 @@ function getOnionFadeStyles(before, after) {
   const sides = Math.sign(before) + Math.sign(after);
   const getRule = (fade2, strength2) => {
     const total = `(${before + after} / (${fade2} + 1) + ${sides / 2})`;
-    return `::slotted([data-frame-seq-onion][inert]), [part=frame][data-frame-seq-onion][inert] {
+    return `::slotted([data-frame-seq-onion][inert]), [part~=frame][data-frame-seq-onion][inert] {
             opacity: calc(var(--frame-seq-onion-opacity, min(0.25, 1.1 / ${total})) * ${strength2}) !important;
         }`;
   };
@@ -69,7 +69,7 @@ function getOnionFadeStyles(before, after) {
 const BOX_STYLES = `
     :host { display: inline-grid; grid-template: 100% / 100%; min-height: 0; overflow: clip; }
     :host([hidden]) { display: none; }
-    ::slotted(:is(img, video, canvas, svg)), [part=frame] {
+    ::slotted(:is(img, video, canvas, svg)), [part~=frame] {
         display: block;
         width: 100% !important; height: 100% !important;
         min-width: 0 !important; min-height: 0 !important;
@@ -575,7 +575,7 @@ class HTMLFrameSeqElement extends HTMLElement {
     const ratio = [width, height].every((size) => /px$/i.test(size)) ? `aspect-ratio: ${parseFloat(width)} / ${parseFloat(height)};` : "";
     const box = !width && !height && !this.hasAttribute("fit") ? "" : `${BOX_STYLES}
             :host { ${width && `width: ${width};`} ${height && `height: ${height};`} ${ratio} }
-            ::slotted(*), [part=frame] { object-fit: ${this.fit}; }`;
+            ::slotted(*), [part~=frame] { object-fit: ${this.fit}; }`;
     const { before, after } = this.#onionReach;
     this.#boxStyles.replaceSync(before || after ? ONION_STYLES + getOnionFadeStyles(before, after) + box : box);
   }
@@ -798,12 +798,18 @@ class HTMLFrameSeqElement extends HTMLElement {
     frame.setAttribute("data-frame-seq-onion", offset);
     frame.style.setProperty("--frame-seq-onion-strength", strength);
     frame.toggleAttribute("inert", true);
+    if (this.#srcFrames) {
+      frame.part.add(offset < 0 ? "onion-before" : "onion-after");
+    }
   }
   #clearOnionFrames() {
     for (const [frame, inert] of this.#onionFrames) {
       frame.removeAttribute("data-frame-seq-onion");
       frame.style.removeProperty("--frame-seq-onion-strength");
       frame.toggleAttribute("inert", inert);
+      if (frame.getRootNode() === this.shadowRoot) {
+        frame.part.remove("onion-before", "onion-after");
+      }
     }
     this.#onionFrames.clear();
   }
