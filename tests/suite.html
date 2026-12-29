@@ -24,6 +24,9 @@
             .digits { font: bold 4rem/1.2 system-ui, sans-serif; }
             figure { display: inline-block; margin: 0; text-align: center; font-weight: bold; }
             figure img { display: block; width: 120px; }
+            .multiply::part(onion-before) { mix-blend-mode: multiply; --frame-seq-onion-opacity: 0.5; }
+            .multiply::part(onion-after) { mix-blend-mode: multiply; --frame-seq-onion-opacity: 0.2; }
+            .bar { padding: 0.5rem 1rem; border: 2px solid #333; font: bold 2rem/1 system-ui, sans-serif; background: repeating-linear-gradient(45deg, #fff 0 10px, #eef 10px 20px); }
         </style>
     </head>
     <body>
@@ -334,6 +337,77 @@
             </section>
         </div>
 
+        <h2>Onion skinning</h2>
+        <p>These start paused partway through. The faded frames should line up with the current one.</p>
+        <div class="examples" id="onion">
+            <section id="onion-counts">
+                <h3>Two before, one after</h3>
+                <p>One darker pose, with two faded earlier poses and one later. The earliest is the faintest.</p>
+                <div class="live">
+                    <frame-seq src="walk/walk[0001-0008].png" width="320" height="320" onion-before="2" onion-after></frame-seq>
+                </div>
+                <div class="actions">
+                    <button type="button" data-call>prevFrame()</button>
+                    <button type="button" data-call>nextFrame()</button>
+                </div>
+            </section>
+            <section id="onion-many">
+                <h3>Every frame</h3>
+                <p>The current pose is still clear on the left. On the right, the faded poses are stronger, and all equally so.</p>
+                <div class="live">
+                    <frame-seq src="walk/walk[0001-0008].png" width="150" height="150" onion-before="7" onion-after="7"></frame-seq>
+                    <frame-seq src="walk/walk[0001-0008].png" width="150" height="150" onion-before="7" onion-after="7" style="--frame-seq-onion-opacity: 0.2; --frame-seq-onion-fade: 0"></frame-seq>
+                </div>
+            </section>
+            <section id="onion-styled">
+                <h3>Styled overlays</h3>
+                <p>The current pose is completely black, and earlier poses are darker than later ones.</p>
+                <div class="live">
+                    <frame-seq class="multiply" src="walk/walk[0001-0008].png" width="320" height="320" onion-before="3" onion-after="3"></frame-seq>
+                </div>
+            </section>
+            <section id="onion-padding">
+                <h3>With padding</h3>
+                <p>The faded poses are the same size and height as the darker one.</p>
+                <div class="live">
+                    <frame-seq src="walk/walk[0001-0008].png" width="160" height="160" onion-before onion-after style="padding: 24px"></frame-seq>
+                </div>
+            </section>
+            <section id="onion-centred">
+                <h3>Centred frames, no size set</h3>
+                <p>Everything is in the middle of the dashed box.</p>
+                <div class="live">
+                    <frame-seq onion-before onion-after style="display: block; text-align: center">
+                        <img src="walk/walk0002.png" alt="" width="160">
+                        <img src="walk/walk0003.png" alt="" width="160">
+                        <img src="walk/walk0004.png" alt="" width="160">
+                    </frame-seq>
+                </div>
+            </section>
+            <section id="onion-shapes">
+                <h3>Different shapes, no size set</h3>
+                <p>The wide frames are shrunk to fit over the tall one, without being stretched.</p>
+                <div class="live">
+                    <frame-seq onion-before onion-after>
+                        <img src="shapes/wide.svg" alt="">
+                        <img src="shapes/tall.svg" alt="">
+                        <img src="shapes/wide.svg" alt="">
+                    </frame-seq>
+                </div>
+            </section>
+            <section id="onion-html">
+                <h3>HTML frames, no size set</h3>
+                <p>The striped bar is as wide as this text, with a faint 1 and 3 over the 2.</p>
+                <div class="live">
+                    <frame-seq onion-before onion-after style="display: inline">
+                        <div class="bar">1</div>
+                        <div class="bar">2</div>
+                        <div class="bar">3</div>
+                    </frame-seq>
+                </div>
+            </section>
+        </div>
+
         <h2>Player controls</h2>
         <div class="examples">
             <section id="player">
@@ -347,7 +421,7 @@
             </section>
             <section id="player-advanced">
                 <h3>Advanced</h3>
-                <p>Has a second row: first and last frame, reverse, ping-pong and frame rate.</p>
+                <p>Step to the middle of the walk. Toggle Onion before and Onion after to compare the poses on either side.</p>
                 <div class="live">
                     <frame-seq-player advanced>
                         <frame-seq src="walk/walk[0001-0008].png" width="320" height="320" fps="12" loop></frame-seq>
@@ -376,7 +450,7 @@
             // Show each example's markup. Runs before the elements are defined, because they change their frames' styles.
             for(const live of document.querySelectorAll('.live'))
             {
-                const lines = live.innerHTML.replace(/ (autoplay|loop|reverse|pingpong|preload|advanced)=""/g, ' $1').split('\n').filter(line => line.trim());
+                const lines = live.innerHTML.replace(/ (autoplay|loop|reverse|pingpong|preload|advanced|onion-before|onion-after)=""/g, ' $1').split('\n').filter(line => line.trim());
                 const indent = lines[0].search(/\S/);
                 const code = document.createElement('pre');
                 code.textContent = lines.map(line => line.slice(indent)).join('\n');
@@ -394,6 +468,11 @@
             if(matchMedia('(prefers-reduced-motion: reduce)').matches)
             {
                 pauseAll();
+            }
+
+            for(const seq of document.querySelectorAll('#onion frame-seq'))
+            {
+                seq.gotoAndPause(Math.ceil(seq.totalFrames / 2));
             }
 
             // Buttons that call a method, named by data-call or their own text, e.g. "gotoAndPlay(3)".

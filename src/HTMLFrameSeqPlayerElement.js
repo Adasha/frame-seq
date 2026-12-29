@@ -24,6 +24,8 @@ const STYLES = `
         gap: 2px;
     }
     [part=advanced] { flex-wrap: wrap; }
+    /* Buttons that stay on the same line when the row wraps. */
+    .group { display: flex; flex: none; gap: 2px; }
     [part=advanced][hidden] { display: none; }
     button {
         display: grid;
@@ -120,6 +122,8 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
     #shownFps = null;
     /** Toggle buttons, by the <frame-seq> property they control. */
     #toggles = new Map();
+    /** How many frames each onion skinning button shows when turned on: as many as were last shown. */
+    #onionCounts = { onionBefore: 1, onionAfter: 1 };
 
 
 
@@ -164,6 +168,13 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         row.className = 'row';
         row.append(this.#playButton, stopButton, prevButton, nextButton, this.#scrubber, this.#counter, loopButton);
 
+        const onionButtons = document.createElement('div');
+        onionButtons.className = 'group';
+        onionButtons.append(
+            this.#createTextToggle('onionBefore', 'Onion before', 'onion-before'),
+            this.#createTextToggle('onionAfter', 'Onion after', 'onion-after'),
+        );
+
         this.#advancedRow = document.createElement('div');
         this.#advancedRow.className = 'row';
         this.#advancedRow.part = 'advanced';
@@ -173,6 +184,7 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
             this.#createButton('last', 'Last frame', () => this.#seq.gotoAndPause(this.#seq.totalFrames)),
             this.#createTextToggle('reverse', 'Reverse'),
             this.#createTextToggle('pingpong', 'Ping-pong'),
+            onionButtons,
             this.#createFpsField(),
         );
 
@@ -232,12 +244,12 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         return button;
     }
 
-    #createTextToggle(property, label)
+    #createTextToggle(property, label, part = property)
     {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'text';
-        button.part = `button ${property}-button`;
+        button.part = `button ${part}-button`;
         button.textContent = label;
         button.addEventListener('click', () => this.#toggle(property));
         this.#toggles.set(property, button);
@@ -280,6 +292,7 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
             this.#unbind?.();
             this.#unbind = null;
             this.#seq = seq;
+            this.#onionCounts = { onionBefore: 1, onionAfter: 1 };
 
             if(seq)
             {
@@ -310,7 +323,8 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
 
     #toggle(property)
     {
-        this.#seq[property] = !this.#seq[property];
+        const on = !this.#seq[property];
+        this.#seq[property] = property in this.#onionCounts ? (on ? this.#onionCounts[property] : 0) : on;
     }
 
     #setFps()
@@ -388,6 +402,10 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         for(const [property, button] of this.#toggles)
         {
             button.setAttribute('aria-pressed', String(!!seq?.[property]));
+        }
+        for(const property of Object.keys(this.#onionCounts))
+        {
+            this.#onionCounts[property] = seq?.[property] || this.#onionCounts[property];
         }
         const fps = seq?.fps ?? '';
         if(fps !== this.#shownFps)

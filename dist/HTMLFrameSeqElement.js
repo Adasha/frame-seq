@@ -19,10 +19,57 @@ const MAX_FRAME_GAP_MS = 250;
 const SORTINGS = ["default", "frame", "reverse"];
 const FILENAME_ORDER = new Intl.Collator("en", { numeric: true });
 const FITS = ["contain", "cover", "fill", "none", "scale-down"];
+const DEFAULT_ONION_FRAMES = 1;
+const ONION_STYLES = `
+    :host { position: relative; isolation: isolate; }
+    ::slotted([data-frame-seq-onion][inert]), [part~=frame][data-frame-seq-onion][inert] {
+        position: absolute !important;
+        z-index: 1 !important;
+        pointer-events: none !important;
+    }
+    /* :where() lets the element's own 'fit' take over. */
+    ::slotted(:where([data-frame-seq-onion])), :where([part~=frame][data-frame-seq-onion]) { object-fit: contain; }
+    @supports (top: anchor(top)) {
+        ::slotted([data-frame-seq-onion-anchor]), [part~=frame][data-frame-seq-onion-anchor] {
+            anchor-name: --frame-seq-current;
+        }
+        ::slotted([data-frame-seq-onion][inert]), [part~=frame][data-frame-seq-onion][inert] {
+            position-anchor: --frame-seq-current !important;
+            inset: auto !important;
+            top: anchor(top) !important;
+            left: anchor(left) !important;
+            box-sizing: border-box !important;
+            width: anchor-size(width) !important; height: anchor-size(height) !important;
+            min-width: 0 !important; min-height: 0 !important;
+            max-width: none !important; max-height: none !important;
+            margin: 0 !important;
+        }
+    }
+    @supports not (top: anchor(top)) {
+        :host { display: inline-grid; overflow: clip; }
+        :host([hidden]) { display: none; }
+        ::slotted([data-frame-seq-onion][inert]), [part~=frame][data-frame-seq-onion][inert] {
+            inset: 0 !important;
+            grid-area: 1 / 1 / 2 / 2 !important;
+        }
+    }`;
+function getOnionFadeStyles(before, after) {
+  const sides = Math.sign(before) + Math.sign(after);
+  const getRule = (fade2, strength2) => {
+    const total = `(${before + after} / (${fade2} + 1) + ${sides / 2})`;
+    return `::slotted([data-frame-seq-onion][inert]), [part~=frame][data-frame-seq-onion][inert] {
+            opacity: calc(var(--frame-seq-onion-opacity, min(0.25, 1.1 / ${total})) * ${strength2}) !important;
+        }`;
+  };
+  const strength = "var(--frame-seq-onion-strength, 1)";
+  const fade = "max(0, var(--frame-seq-onion-fade, 1))";
+  return `${getRule(1, strength)}
+        @supports (opacity: pow(1, 1)) { ${getRule(fade, `pow(${strength}, ${fade})`)} }`;
+}
 const BOX_STYLES = `
     :host { display: inline-grid; grid-template: 100% / 100%; min-height: 0; overflow: clip; }
     :host([hidden]) { display: none; }
-    ::slotted(:is(img, video, canvas, svg)), [part=frame] {
+    ::slotted(:is(img, video, canvas, svg)), [part~=frame] {
         display: block;
         width: 100% !important; height: 100% !important;
         min-width: 0 !important; min-height: 0 !important;
@@ -74,9 +121,15 @@ function isImageReady(img) {
   return !img.decode || img.complete && decodedImages.has(img);
 }
 class HTMLFrameSeqElement extends HTMLElement {
-  static observedAttributes = ["autoplay", "buffer", "data-sorting", "firstframe", "fit", "fps", "height", "loop", "pingpong", "preload", "reverse", "src", "width"];
+  static observedAttributes = ["autoplay", "buffer", "data-sorting", "firstframe", "fit", "fps", "height", "loop", "onion-after", "onion-before", "pingpong", "preload", "reverse", "src", "width"];
   #slot;
   #boxStyles = new CSSStyleSheet();
+  // The most overlays there can be on each side of the current frame.
+  #onionReach = { before: 0, after: 0 };
+  // The frames shown as overlays, and whether each was already inert.
+  #onionFrames = /* @__PURE__ */ new Map();
+  // The current frame, while overlays are attached to it.
+  #onionAnchor = null;
   #currentFrame = 1;
   /** @type {PlaybackState} */
   #state = "stopped";
@@ -200,6 +253,28 @@ class HTMLFrameSeqElement extends HTMLElement {
   }
   set loop(value) {
     this.toggleAttribute("loop", Boolean(value));
+  }
+  /**
+   * How many of the preceding frames to show as faded overlays. A bare attribute means
+   * one, as does an invalid value.
+   * @type {number}
+   */
+  get onionBefore() {
+    return this.#getOnionFrameCount("onion-before");
+  }
+  set onionBefore(value) {
+    this.setAttribute("onion-before", value);
+  }
+  /**
+   * How many of the following frames to show as faded overlays. A bare attribute means
+   * one, as does an invalid value.
+   * @type {number}
+   */
+  get onionAfter() {
+    return this.#getOnionFrameCount("onion-after");
+  }
+  set onionAfter(value) {
+    this.setAttribute("onion-after", value);
   }
   get reverse() {
     return this.hasAttribute("reverse");
@@ -376,6 +451,7 @@ class HTMLFrameSeqElement extends HTMLElement {
   disconnectedCallback() {
     this.#stopPlayback();
     this.#cancelRender();
+    this.#clearOnionFrames();
   }
   attributeChangedCallback(name, oldValue, newValue) {
     if (name === "fps") {
@@ -391,6 +467,13 @@ class HTMLFrameSeqElement extends HTMLElement {
       }
     } else if (name === "pingpong") {
       this.#returning = false;
+    } else if (name === "onion-before" || name === "onion-after") {
+      if (newValue?.trim() && !(Number.isFinite(Number(newValue)) && Number(newValue) >= 0)) {
+        console.warn(`frame-seq: invalid ${name} "${newValue}". Using ${DEFAULT_ONION_FRAMES}.`);
+      }
+      if (this.isConnected) {
+        this.#requestRender();
+      }
     } else if (name === "data-sorting") {
       if (newValue !== null && !SORTINGS.includes(newValue.toLowerCase())) {
         console.warn(`frame-seq: unknown data-sorting "${newValue}". Using "default".`);
@@ -492,9 +575,11 @@ class HTMLFrameSeqElement extends HTMLElement {
     const width = parseDimension(this.width);
     const height = parseDimension(this.height);
     const ratio = [width, height].every((size) => /px$/i.test(size)) ? `aspect-ratio: ${parseFloat(width)} / ${parseFloat(height)};` : "";
-    this.#boxStyles.replaceSync(!width && !height && !this.hasAttribute("fit") ? "" : `${BOX_STYLES}
+    const box = !width && !height && !this.hasAttribute("fit") ? "" : `${BOX_STYLES}
             :host { ${width && `width: ${width};`} ${height && `height: ${height};`} ${ratio} }
-            ::slotted(*), [part=frame] { object-fit: ${this.fit}; }`);
+            ::slotted(*), [part~=frame] { object-fit: ${this.fit}; }`;
+    const { before, after } = this.#onionReach;
+    this.#boxStyles.replaceSync(before || after ? ONION_STYLES + getOnionFadeStyles(before, after) + box : box);
   }
   /**
    * Replace the generated images with those for a new 'src' pattern.
@@ -692,16 +777,73 @@ class HTMLFrameSeqElement extends HTMLElement {
       this.#renderRequest = null;
     }
   }
+  /**
+   * @param {'onion-before' | 'onion-after'} name
+   * @returns {number}
+   */
+  #getOnionFrameCount(name) {
+    if (!this.hasAttribute(name)) {
+      return 0;
+    }
+    const value = this.getAttribute(name).trim();
+    const count = value ? Number(value) : NaN;
+    return Number.isFinite(count) && count >= 0 ? Math.floor(count) : DEFAULT_ONION_FRAMES;
+  }
+  /**
+   * Turn a frame into an overlay.
+   * @param {HTMLElement | SVGElement} frame
+   * @param {number} offset Its position relative to the current frame, e.g. -2.
+   * @param {number} strength How strongly to show it, up to 1.
+   */
+  #addOnionFrame(frame, offset, strength) {
+    this.#onionFrames.set(frame, frame.hasAttribute("inert"));
+    frame.setAttribute("data-frame-seq-onion", offset);
+    frame.style.setProperty("--frame-seq-onion-strength", strength);
+    frame.toggleAttribute("inert", true);
+    if (this.#srcFrames) {
+      frame.part.add(offset < 0 ? "onion-before" : "onion-after");
+    }
+  }
+  #clearOnionFrames() {
+    for (const [frame, inert] of this.#onionFrames) {
+      frame.removeAttribute("data-frame-seq-onion");
+      frame.style.removeProperty("--frame-seq-onion-strength");
+      frame.toggleAttribute("inert", inert);
+      if (frame.getRootNode() === this.shadowRoot) {
+        frame.part.remove("onion-before", "onion-after");
+      }
+    }
+    this.#onionFrames.clear();
+    this.#onionAnchor?.removeAttribute("data-frame-seq-onion-anchor");
+    this.#onionAnchor = null;
+  }
   #render() {
     this.#cancelRender();
     const frames = this.#frames;
-    if (frames.length === 0) {
-      return;
+    if (frames.length) {
+      this.dispatchEvent(new Event("enterFrame"));
     }
-    this.dispatchEvent(new Event("enterFrame"));
+    this.#clearOnionFrames();
+    const most = this.isConnected ? Math.max(0, frames.length - 1) : 0;
+    const before = Math.min(this.onionBefore, most);
+    const after = Math.min(this.onionAfter, most);
+    if (before !== this.#onionReach.before || after !== this.#onionReach.after) {
+      this.#onionReach = { before, after };
+      this.#applySize();
+    }
     const current = this.#currentFrame - 1;
+    if (before || after) {
+      this.#onionAnchor = frames[current];
+      this.#onionAnchor.toggleAttribute("data-frame-seq-onion-anchor", true);
+    }
     frames.forEach((frame, i) => {
-      frame.style.display = i === current ? "" : "none";
+      const offset = i - current;
+      const visible = offset >= -before && offset <= after;
+      if (visible && offset !== 0) {
+        const reach = offset < 0 ? before : after;
+        this.#addOnionFrame(frame, offset, (reach + 1 - Math.abs(offset)) / reach);
+      }
+      frame.style.display = visible ? "" : "none";
     });
   }
 }

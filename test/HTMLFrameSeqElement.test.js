@@ -891,6 +891,202 @@ describe('<frame-seq>', () => {
         });
     });
 
+    describe('onion skinning', () => {
+        const visible = el => [...el.children]
+            .filter(frame => frame.style.display !== 'none').map(frame => frame.textContent);
+
+        it('shows either neighbour or both, without changing the playhead', async () => {
+            const el = mount();
+            el.gotoAndPause(3);
+            el.onionBefore = 1;
+            await nextFrame();
+            expect(el.hasAttribute('onion-before')).toBe(true);
+            expect(visible(el)).toEqual(['2', '3']);
+            el.setAttribute('onion-after', '');
+            await nextFrame();
+            expect(el.onionAfter).toBe(1);
+            expect(visible(el)).toEqual(['2', '3', '4']);
+            expect(el.children[2].hasAttribute('inert')).toBe(false);
+            el.onionBefore = 0;
+            await nextFrame();
+            expect(visible(el)).toEqual(['3', '4']);
+            el.onionAfter = 0;
+            await nextFrame();
+            expect(visible(el)).toEqual(['3']);
+            expect(el.querySelector('[inert]')).toBeNull();
+            expect(el.currentFrame).toBe(3);
+            expect(el.paused).toBe(true);
+        });
+
+        it('shows the number of frames asked for on each side, marked with their offsets', async () => {
+            const el = mount('onion-before="2" onion-after="3"', 9);
+            const offsets = () => [...el.children].map(frame => frame.getAttribute('data-frame-seq-onion'));
+            const strengths = () => [...el.children].map(frame =>
+                Number(frame.style.getPropertyValue('--frame-seq-onion-strength')).toFixed(2));
+            el.gotoAndPause(4);
+            await nextFrame();
+            expect(visible(el)).toEqual(['2', '3', '4', '5', '6', '7']);
+            expect(offsets()).toEqual([null, '-2', '-1', null, '1', '2', '3', null, null]);
+            expect(strengths()).toEqual(['0.00', '0.50', '1.00', '0.00', '1.00', '0.67', '0.33', '0.00', '0.00']);
+            el.currentFrame = 8;
+            await nextFrame();
+            expect(visible(el)).toEqual(['6', '7', '8', '9']);
+            expect(offsets()).toEqual([null, null, null, null, null, '-2', '-1', null, '1']);
+            // The same strengths near the end, where there is only room for one after.
+            expect(strengths()).toEqual(['0.00', '0.00', '0.00', '0.00', '0.00', '0.50', '1.00', '0.00', '1.00']);
+        });
+
+        it('adapts the default opacity to the number of frames asked for, up to the length of the sequence', async () => {
+            const replaceSync = vi.spyOn(CSSStyleSheet.prototype, 'replaceSync');
+            const el = mount('onion-before="2"', 5);
+            // The number of overlays, and half the number of sides they are on.
+            expect(replaceSync.mock.lastCall[0]).toContain('(2 / (1 + 1) + 0.5)');
+            el.onionBefore = 1000;
+            el.onionAfter = 1000;
+            await nextFrame();
+            expect(replaceSync.mock.lastCall[0]).toContain('(8 / (1 + 1) + 1)');
+            // Moving the playhead doesn't change the opacity.
+            replaceSync.mockClear();
+            el.currentFrame = 5;
+            await nextFrame();
+            expect(replaceSync).not.toHaveBeenCalled();
+            el.onionBefore = 0;
+            el.onionAfter = 0;
+            await nextFrame();
+            expect(replaceSync.mock.lastCall[0]).toBe('');
+            replaceSync.mockRestore();
+        });
+
+        it('attaches overlays to the current frame only, as Safari freezes if hidden frames are anchors', async () => {
+            const el = mount('onion-before onion-after', 6);
+            const anchors = () => [...el.querySelectorAll('[data-frame-seq-onion-anchor]')].map(frame => frame.textContent);
+            expect(anchors()).toEqual(['1']);
+            el.gotoAndPause(4);
+            await nextFrame();
+            expect(anchors()).toEqual(['4']);
+            const removed = el.children[3];
+            removed.remove();
+            await nextFrame();
+            expect(removed.hasAttribute('data-frame-seq-onion-anchor')).toBe(false);
+            expect(anchors()).toEqual(['5']);
+            el.onionBefore = 0;
+            el.onionAfter = 0;
+            await nextFrame();
+            expect(anchors()).toEqual([]);
+        });
+
+        it('names the parts of generated overlays by side, leaving the parts of nested frames alone', async () => {
+            const el = mount('src="walk[1-5].png" onion-before="2" onion-after');
+            const parts = () => [...el.shadowRoot.querySelectorAll('img')].map(img => img.getAttribute('part'));
+            el.gotoAndPause(3);
+            await nextFrame();
+            expect(parts()).toEqual(['frame onion-before', 'frame onion-before', 'frame', 'frame onion-after', 'frame']);
+            el.nextFrame();
+            await nextFrame();
+            expect(parts()).toEqual(['frame', 'frame onion-before', 'frame onion-before', 'frame', 'frame onion-after']);
+            el.onionBefore = 0;
+            el.onionAfter = 0;
+            await nextFrame();
+            expect(new Set(parts())).toEqual(new Set(['frame']));
+
+            const nested = mount('onion-after', 2);
+            nested.children[1].setAttribute('part', 'onion-after');
+            nested.nextFrame();
+            await nextFrame();
+            expect(nested.children[1].getAttribute('part')).toBe('onion-after');
+        });
+
+        it('has no limit on the number of frames, other than the length of the sequence', async () => {
+            const el = mount('onion-before="1000" onion-after="1000"', 50);
+            el.gotoAndPause(20);
+            await nextFrame();
+            expect(visible(el)).toHaveLength(50);
+            expect(el.children[0].getAttribute('data-frame-seq-onion')).toBe('-19');
+            expect(el.children[49].getAttribute('data-frame-seq-onion')).toBe('30');
+            el.onionBefore = 12;
+            el.onionAfter = 0;
+            await nextFrame();
+            expect(visible(el)).toHaveLength(13);
+        });
+
+        it.each([
+            [null, 0, false], ['', 1, false], ['0', 0, false], ['3', 3, false], ['2.9', 2, false],
+            ['-1', 1, true], ['lots', 1, true], ['Infinity', 1, true],
+        ])('reads a count of %o as %i', (value, count, warns) => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const el = mount();
+            for(const [name, property] of [['onion-before', 'onionBefore'], ['onion-after', 'onionAfter']])
+            {
+                warn.mockClear();
+                if(value !== null)
+                {
+                    el.setAttribute(name, value);
+                }
+                expect(el[property]).toBe(count);
+                expect(warn).toHaveBeenCalledTimes(warns ? 1 : 0);
+            }
+            warn.mockRestore();
+        });
+
+        it('uses sorted frame numbers and stops at both ends even when looping', async () => {
+            const el = mount('onion-before onion-after loop data-sorting="reverse"');
+            expect(visible(el)).toEqual(['4', '5']);
+            expect(el.children[3].hasAttribute('inert')).toBe(true);
+            el.currentFrame = 5;
+            await nextFrame();
+            expect(visible(el)).toEqual(['1', '2']);
+            expect(el.children[1].hasAttribute('inert')).toBe(true);
+        });
+
+        it('cleans up generated and slotted overlays when switching sources', () => {
+            const el = mount('onion-after');
+            const neighbour = el.children[1];
+            el.src = 'walk[1-3].png';
+            expect(neighbour.hasAttribute('inert')).toBe(false);
+            const images = el.shadowRoot.querySelectorAll('img');
+            expect([...images].map(img => img.style.display)).toEqual(['', '', 'none']);
+            expect(images[1].hasAttribute('inert')).toBe(true);
+            el.removeAttribute('src');
+            expect(images[1].hasAttribute('inert')).toBe(false);
+            expect(neighbour.hasAttribute('inert')).toBe(true);
+        });
+
+        it('removes overlay state when the last frames are removed', async () => {
+            const el = mount('onion-before onion-after', 2);
+            const overlay = el.children[1];
+            expect(overlay.hasAttribute('inert')).toBe(true);
+            el.replaceChildren();
+            await nextFrame();
+            expect(overlay.hasAttribute('inert')).toBe(false);
+            expect(overlay.hasAttribute('data-frame-seq-onion')).toBe(false);
+            el.append(overlay);
+            await nextFrame();
+            expect(visible(el)).toEqual(['2']);
+            expect(overlay.hasAttribute('inert')).toBe(false);
+        });
+
+        it('leaves author styles and existing inert attributes intact', async () => {
+            const el = mount();
+            const frame = el.children[1];
+            frame.style.opacity = '0.8';
+            frame.setAttribute('inert', '');
+            el.onionAfter = 1;
+            await nextFrame();
+            el.nextFrame();
+            await nextFrame();
+            expect(frame.style.opacity).toBe('0.8');
+            expect(frame.hasAttribute('inert')).toBe(true);
+            const overlay = el.children[2];
+            expect(overlay.hasAttribute('inert')).toBe(true);
+            overlay.remove();
+            await nextFrame();
+            expect(overlay.hasAttribute('inert')).toBe(false);
+            const next = el.children[2];
+            el.remove();
+            expect(next.hasAttribute('inert')).toBe(false);
+        });
+    });
+
     describe('sizing', () => {
         // jsdom has no layout, so check the styles the element generates.
         const styles = el => el.shadowRoot.adoptedStyleSheets
