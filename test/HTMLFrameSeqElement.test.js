@@ -12,8 +12,7 @@ afterEach(() => {
 function mount(attrs = '', frames = 5)
 {
     const spans = Array.from({ length: frames }, (_, i) => `<span>${i + 1}</span>`).join('');
-    // innerHTML parses into an inert fragment, so the element is upgraded on insertion
-    // with its children already present, as when the script loads after the markup.
+    // innerHTML upgrades the element with its children present, as when the script loads after the markup.
     document.body.innerHTML = `<frame-seq ${attrs}>${spans}</frame-seq>`;
     return document.querySelector('frame-seq');
 }
@@ -134,7 +133,7 @@ describe('<frame-seq>', () => {
         vi.useFakeTimers();
         const el = mount('fps="10"', 3);
         el.play();
-        // Fake animation frames arrive every 16ms, so a 100ms frame steps on the first one after it.
+        // Animation frames are 16ms apart, so a 100ms frame steps on the first one after it.
         vi.advanceTimersByTime(120);
         expect(el.currentFrame).toBe(2);
         vi.advanceTimersByTime(100);
@@ -714,7 +713,7 @@ describe('<frame-seq>', () => {
     });
 
     describe('buffering', () => {
-        // jsdom doesn't load images, so stand in for the browser's loading and decoding.
+        // jsdom doesn't load images.
         let pending, decoded, saved;
 
         beforeEach(() => {

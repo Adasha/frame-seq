@@ -1,6 +1,5 @@
 /**
- * Event dispatched by `<frame-seq>` when its playback state changes, or when
- * playback loops, reaches its end, or waits for frames to load.
+ * Playback event dispatched by `<frame-seq>`.
  * @extends Event
  */
 class PlaybackEvent extends Event
@@ -20,7 +19,6 @@ class PlaybackEvent extends Event
 
 /** @typedef {'stopped' | 'playing' | 'paused'} PlaybackState */
 
-/** The event announcing a change to each state. */
 const STATE_EVENTS = {
     playing: PlaybackEvent.PLAY,
     paused: PlaybackEvent.PAUSE,
@@ -29,14 +27,13 @@ const STATE_EVENTS = {
 
 const DEFAULT_FPS = 15;
 const DEFAULT_BUFFER = 10;
-// A gap longer than this between animation frames (e.g. a backgrounded tab)
-// resumes with a single step rather than jumping ahead to catch up.
+// After a longer gap (e.g. a backgrounded tab), playback resumes without catching up.
 const MAX_FRAME_GAP_MS = 250;
 
 /** @typedef {'default' | 'frame' | 'reverse'} FrameSorting */
 
 const SORTINGS = ['default', 'frame', 'reverse'];
-// Compares digits within names by value, so frame2 comes before frame10.
+// Numeric, so frame2 comes before frame10.
 const FILENAME_ORDER = new Intl.Collator('en', { numeric: true });
 
 /** @typedef {'contain' | 'cover' | 'fill' | 'none' | 'scale-down'} FrameFit */
@@ -45,12 +42,9 @@ const FITS = ['contain', 'cover', 'fill', 'none', 'scale-down'];
 
 const DEFAULT_ONION_FRAMES = 1;
 
-// Overlays are placed over the current frame, which alone decides the layout. They are above
-// it so that they show even over opaque images.
-// Most of this is !important so that page styles for the frames can't move the overlays.
+// Places overlays over the current frame, using !important so page styles can't move them.
 // Only the current frame may have the anchor name: Safari freezes if hidden frames have it too.
-// Browsers without anchor positioning need the element to be a grid, which can change its
-// layout, and their overlays don't follow a current frame that the page has centred.
+// The grid fallback can change the element's layout, and assumes the frame isn't centred.
 const ONION_STYLES = `
     :host { position: relative; isolation: isolate; }
     ::slotted([data-frame-seq-onion][inert]), [part~=frame][data-frame-seq-onion][inert] {
@@ -58,7 +52,7 @@ const ONION_STYLES = `
         z-index: 1 !important;
         pointer-events: none !important;
     }
-    /* :where() lets the element's own 'fit' take over. */
+    /* :where() lets 'fit' override this. */
     ::slotted(:where([data-frame-seq-onion])), :where([part~=frame][data-frame-seq-onion]) { object-fit: contain; }
     @supports (top: anchor(top)) {
         ::slotted([data-frame-seq-onion-anchor]), [part~=frame][data-frame-seq-onion-anchor] {
@@ -86,19 +80,17 @@ const ONION_STYLES = `
     }`;
 
 /**
- * Styles that fade the overlays. Each has a strength, from 1 for the nearest down to almost 0,
- * so the fade stretches over however many there are. By default the more there are, the fainter
- * they all are: opaque overlays with opacities adding up to 1.1 (ln 3) leave about a third of
- * the current frame showing through.
- * @param {number} before The most overlays there can be before the current frame.
- * @param {number} after The most there can be after it.
+ * Styles that fade overlays with distance. The default opacities add up to at most about
+ * 1.1 (ln 3), which leaves a third of the current frame showing through.
+ * @param {number} before Maximum overlays before the current frame.
+ * @param {number} after Maximum overlays after it.
  * @returns {string}
  */
 function getOnionFadeStyles(before, after)
 {
     const sides = Math.sign(before) + Math.sign(after);
     const getRule = (fade, strength) => {
-        // Close to the sum of the strengths, which CSS can't add up itself. Exact for a fade of 1.
+        // Approximates the sum of the strengths. Exact for a fade of 1.
         const total = `(${before + after} / (${fade} + 1) + ${sides / 2})`;
         return `::slotted([data-frame-seq-onion][inert]), [part~=frame][data-frame-seq-onion][inert] {
             opacity: calc(var(--frame-seq-onion-opacity, min(0.25, 1.1 / ${total})) * ${strength}) !important;
@@ -110,10 +102,8 @@ function getOnionFadeStyles(before, after)
         @supports (opacity: pow(1, 1)) { ${getRule(fade, `pow(${strength}, ${fade})`)} }`;
 }
 
-// Lays frames out in a box of the element's own size. Used only when it has one.
-// Page styles beat :host and ::slotted, so a page can still set its own size, display or
-// object-fit. The frame sizes are !important because common resets such as
-// img { max-width: 100%; height: auto } would otherwise break the fit.
+// Fits frames to the element's own size, which page styles can override. Frame sizes are
+// !important because resets such as img { max-width: 100%; height: auto } would break the fit.
 const BOX_STYLES = `
     :host { display: inline-grid; grid-template: 100% / 100%; min-height: 0; overflow: clip; }
     :host([hidden]) { display: none; }
@@ -135,12 +125,12 @@ function parseDimension(value)
     return number ? number + (unit ?? 'px') : '';
 }
 
-// Guards against a mistyped range creating enough images to freeze the page.
+// Stops a mistyped range from freezing the page.
 const MAX_SRC_FRAMES = 10000;
 
 /**
  * Expand a pattern such as `walk[0001-0008].png` into one URL per frame.
- * Numbers are zero-padded if either end of the range is, and may count down.
+ * Ranges may be zero-padded and may count down.
  * @param {string} pattern
  * @returns {string[] | null} Null unless the pattern has exactly one usable range.
  */
@@ -168,9 +158,9 @@ function expandSrc(pattern)
 }
 
 /**
- * The image filename that places a frame in a numbered sequence.
+ * The filename of a frame's first image, for sorting.
  * @param {Element} frame An image, or an element containing one.
- * @returns {string} Empty if there is no filename to sort by.
+ * @returns {string} Empty if there is none.
  */
 function getFrameFilename(frame)
 {
@@ -191,11 +181,11 @@ function getFrameImages(frame)
     return frame instanceof HTMLImageElement ? [frame] : [...frame.querySelectorAll('img')];
 }
 
-/** Images that have been decoded, or have failed to, at least once. */
+/** Images that have been decoded, or have failed to. */
 const decodedImages = new WeakSet();
 
 /**
- * Load and decode an image. Never rejects: a broken image must not hold up the rest.
+ * Load and decode an image. Never rejects, even if the image is broken.
  * @param {HTMLImageElement} img
  * @returns {Promise<void>}
  */
@@ -203,7 +193,7 @@ async function decodeImage(img)
 {
     if(img.loading === 'lazy')
     {
-        // Hidden lazy images never load, so decoding one would never finish.
+        // Hidden lazy images never load.
         img.loading = 'eager';
     }
     try
@@ -212,31 +202,27 @@ async function decodeImage(img)
     }
     catch
     {
-        // Broken, or its source changed. Either way isImageReady() has the answer.
+        // Broken, or its source changed: isImageReady() handles both.
     }
     decodedImages.add(img);
 }
 
 /**
- * Whether an image can be shown without a delay. Broken images count as ready, and
- * one whose source has changed is not ready until the new source has loaded.
+ * Whether an image can be shown without a delay. Broken images count as ready.
  * @param {HTMLImageElement} img
  * @returns {boolean}
  */
 function isImageReady(img)
 {
-    // Without decode() (e.g. in jsdom) there is nothing to wait for.
+    // decode() is missing in e.g. jsdom.
     return !img.decode || (img.complete && decodedImages.has(img));
 }
 
 
 
 /**
- * Flipbook-style playback of its child elements, one child per frame, or of a
- * numbered image sequence given by the `src` attribute.
- *
- * Child frames stay in the light DOM and are projected through a slot, so they can be
- * styled from the page and added or removed at any time.
+ * Flipbook-style playback of its child elements, one per frame, or of a numbered
+ * image sequence given by the `src` attribute.
  *
  * @author Adam Shailer <adasha76@outlook.com>
  * @extends HTMLElement
@@ -257,33 +243,32 @@ class HTMLFrameSeqElement extends HTMLElement
 
     #slot;
     #boxStyles = new CSSStyleSheet();
-    // The most overlays there can be on each side of the current frame.
+    // Maximum overlays on each side of the current frame.
     #onionReach = { before: 0, after: 0 };
-    // The frames shown as overlays, and whether each was already inert.
+    // Overlay frames, and whether each was already inert.
     #onionFrames = new Map();
     // The current frame, while overlays are attached to it.
     #onionAnchor = null;
     #currentFrame = 1;
     /** @type {PlaybackState} */
     #state = 'stopped';
-    // Whether a pingpong trip has turned around and is heading back to its start.
+    // Whether a pingpong trip is on its way back.
     #returning = false;
     #playbackRequest = null;
     #lastFrameTime = 0;
     #elapsed = 0;
     #renderRequest = null;
     #initialised = false;
-    // Whether 'autoplay' still applies: not once playback has been controlled, as with <video>.
+    // False once playback has been controlled, as with <video>.
     #canAutoplay = true;
-    // Whether the playhead is waiting at the start, which can move with 'reverse' or the frames.
+    // Whether the playhead is at the start, wherever 'reverse' or the frames put it.
     #atStart = true;
     #loaded = false;
     #preloading = null;
-    // Whether playback is being held until the upcoming frames are ready.
     #buffering = false;
-    // Images of the upcoming frames, which have been sent for decoding.
+    // Upcoming images already sent for decoding.
     #bufferedImages = new Set();
-    // The last filename sort, reused until the frames or their filenames change.
+    // Cached filename sort, and the entries it was made from.
     #sortedFrames = [];
     #sortedFrom = [];
     // Images created from the 'src' pattern, or null to use the child elements.
@@ -295,7 +280,7 @@ class HTMLFrameSeqElement extends HTMLElement
     {
         super();
 
-        // Constructors must not inspect children or attributes: they may not exist yet.
+        // Children and attributes may not exist yet.
         const shadow = this.attachShadow({ mode: 'open' });
         this.#slot = document.createElement('slot');
         this.#slot.addEventListener('slotchange', () => this.#onFramesChanged());
@@ -346,8 +331,7 @@ class HTMLFrameSeqElement extends HTMLElement
     }
 
     /**
-     * Playback speed in frames per second. Falls back to the default when the
-     * attribute is missing or not a positive number.
+     * Playback speed in frames per second. Defaults to 15 if missing or invalid.
      * @type {number}
      */
     get fps()
@@ -366,8 +350,8 @@ class HTMLFrameSeqElement extends HTMLElement
     }
 
     /**
-     * The number of upcoming frames to decode during playback. Zero turns buffering
-     * off. Falls back to the default when the attribute is missing or invalid.
+     * The number of upcoming frames to decode during playback, or 0 for no buffering.
+     * Defaults to 10 if missing or invalid.
      * @type {number}
      */
     get buffer()
@@ -432,8 +416,7 @@ class HTMLFrameSeqElement extends HTMLElement
     }
 
     /**
-     * How many of the preceding frames to show as faded overlays. A bare attribute means
-     * one, as does an invalid value.
+     * How many preceding frames to show as faded overlays. A bare or invalid attribute means one.
      * @type {number}
      */
     get onionBefore()
@@ -447,8 +430,7 @@ class HTMLFrameSeqElement extends HTMLElement
     }
 
     /**
-     * How many of the following frames to show as faded overlays. A bare attribute means
-     * one, as does an invalid value.
+     * How many following frames to show as faded overlays. A bare or invalid attribute means one.
      * @type {number}
      */
     get onionAfter()
@@ -472,8 +454,7 @@ class HTMLFrameSeqElement extends HTMLElement
     }
 
     /**
-     * Whether playback turns around at the end of the sequence and returns to its
-     * start. Plays there and back once, or continuously if 'loop' is set.
+     * Whether to play to the end and back, once or continuously if 'loop' is set.
      * @type {boolean}
      */
     get pingpong()
@@ -577,8 +558,7 @@ class HTMLFrameSeqElement extends HTMLElement
     // METHODS
 
     /**
-     * Begin or continue playback from the current frame. If playback is already at its end,
-     * start again from the first frame, or the last frame if 'reverse' is set.
+     * Play from the current frame, or start again if playback is at its end.
      */
     play()
     {
@@ -622,7 +602,7 @@ class HTMLFrameSeqElement extends HTMLElement
     }
 
     /**
-     * Go to a specific frame and play on from there. Unlike play(), doesn't start again from the end.
+     * Go to a specific frame and play. Unlike play(), doesn't start again from the end.
      * @param {number} frame
      */
     gotoAndPlay(frame)
@@ -669,7 +649,7 @@ class HTMLFrameSeqElement extends HTMLElement
     {
         if(this.#initialised)
         {
-            // Re-inserted (e.g. moved in the DOM): carry on where we left off.
+            // Re-inserted, e.g. moved in the DOM.
             if(this.playing)
             {
                 this.#startPlayback();
@@ -703,7 +683,7 @@ class HTMLFrameSeqElement extends HTMLElement
         {
             this.#autoplay();
         }
-        // Show a single frame straight away rather than every frame until the next animation frame.
+        // Render now, or every frame would show until the next animation frame.
         this.#render();
     }
 
@@ -817,8 +797,7 @@ class HTMLFrameSeqElement extends HTMLElement
     }
 
     /**
-     * Order frames by the numbers in their image filenames. Frames without a filename
-     * go last, and ties keep their child order.
+     * Sort frames by image filename. Frames without one go last.
      * @param {Element[]} frames
      * @returns {Element[]}
      */
@@ -883,9 +862,8 @@ class HTMLFrameSeqElement extends HTMLElement
     }
 
     /**
-     * Size the element and fit its frames to it. Without a size or a 'fit' there is
-     * no box to fit frames to, so they keep their own sizes. A size in pixels also sets
-     * the proportions, as on an <img>, so a page can scale it with `height: auto`.
+     * Update the element's styles. Without a size or 'fit', frames keep their own sizes.
+     * A size in pixels also sets the aspect ratio, so a page can use `height: auto`.
      */
     #applySize()
     {
@@ -947,8 +925,7 @@ class HTMLFrameSeqElement extends HTMLElement
     }
 
     /**
-     * Decode every image in the frames so playback does not stall on first showing.
-     * Resolves once all have been decoded (or failed to decode).
+     * Decode every image, resolving once all have finished or failed.
      * @returns {Promise<void>}
      */
     #preloadFrames()
@@ -960,7 +937,7 @@ class HTMLFrameSeqElement extends HTMLElement
                 srcFrames = this.#srcFrames;
                 await Promise.all(this.#frames.flatMap(getFrameImages).map(decodeImage));
             }
-            while(srcFrames !== this.#srcFrames); // 'src' changed meanwhile: load the new images too.
+            while(srcFrames !== this.#srcFrames); // 'src' changed meanwhile.
             this.#loaded = true;
             this.dispatchEvent(new Event('loaded'));
         })();
@@ -968,7 +945,7 @@ class HTMLFrameSeqElement extends HTMLElement
     }
 
     /**
-     * The images of the upcoming frames, in the order playback will reach them.
+     * The images of the upcoming frames, in playback order.
      * @param {number} count How many frames to look ahead.
      * @returns {HTMLImageElement[]}
      */
@@ -996,7 +973,7 @@ class HTMLFrameSeqElement extends HTMLElement
         const images = new Set(this.#getUpcomingImages(this.buffer));
         for(const img of images)
         {
-            // Decoded again on each approach, as browsers may discard decoded images.
+            // Decoded on each approach, as browsers may discard decoded images.
             if(!this.#bufferedImages.has(img))
             {
                 decodeImage(img);
@@ -1006,8 +983,8 @@ class HTMLFrameSeqElement extends HTMLElement
     }
 
     /**
-     * Whether playback must wait. It only starts waiting if the very next frame isn't
-     * ready, but then refills the whole buffer rather than stuttering on frame by frame.
+     * Whether playback must wait. Waiting starts when the next frame isn't ready, and
+     * lasts until the whole buffer is, to avoid stuttering.
      * @returns {boolean}
      */
     #needsToWait()
@@ -1036,13 +1013,12 @@ class HTMLFrameSeqElement extends HTMLElement
     }
 
     /**
-     * Playback loop: accumulate real elapsed time and step once per frame interval,
-     * so playback keeps to the fps regardless of display refresh rate.
+     * Playback loop. Steps by elapsed time, to keep to the fps at any refresh rate.
      * @param {DOMHighResTimeStamp} now
      */
     #onAnimationFrame = now => {
-        // Queued before stepping, so that listeners which pause, restart or remove the
-        // element cancel or replace this request instead of adding a second loop.
+        // Queued before stepping, so that listeners can cancel or replace this request
+        // instead of adding a second loop.
         this.#playbackRequest = requestAnimationFrame(this.#onAnimationFrame);
 
         const interval = 1000 / this.fps;
@@ -1074,7 +1050,7 @@ class HTMLFrameSeqElement extends HTMLElement
         }
         if(this.#currentFrame !== frameBefore)
         {
-            // Render in this animation frame rather than queueing for the next.
+            // Don't wait for the next animation frame.
             this.#render();
             if(this.#playbackRequest !== null)
             {
@@ -1084,8 +1060,7 @@ class HTMLFrameSeqElement extends HTMLElement
     };
 
     /**
-     * Where playback goes after a given position, allowing for direction, looping and
-     * turning around.
+     * Where playback goes after a given position.
      * @param {{ frame: number, returning: boolean }} position
      * @returns {{ frame: number, returning: boolean, looped: boolean } | null}
      *     Null at the end of the sequence.
@@ -1117,7 +1092,7 @@ class HTMLFrameSeqElement extends HTMLElement
             }
         }
 
-        // A looping pingpong trip is complete as soon as it is back at its start.
+        // A looping pingpong trip ends as soon as it is back at its start.
         if(returning && this.loop && next === this.#startFrame)
         {
             returning = false;
@@ -1126,7 +1101,7 @@ class HTMLFrameSeqElement extends HTMLElement
         return { frame: next, returning, looped };
     }
 
-    /** Advance one step in the playback direction, handling the end of the sequence. */
+    /** Advance one step in the playback direction. */
     #tick()
     {
         const next = this.#getNextPosition({ frame: this.#currentFrame, returning: this.#returning });
@@ -1146,7 +1121,7 @@ class HTMLFrameSeqElement extends HTMLElement
         }
     }
 
-    /** Coalesce redraws so several changes within one frame render once. */
+    /** Render once in the next animation frame, however many changes there are. */
     #requestRender()
     {
         this.#renderRequest ??= requestAnimationFrame(() => {
@@ -1183,7 +1158,7 @@ class HTMLFrameSeqElement extends HTMLElement
      * Turn a frame into an overlay.
      * @param {HTMLElement | SVGElement} frame
      * @param {number} offset Its position relative to the current frame, e.g. -2.
-     * @param {number} strength How strongly to show it, up to 1.
+     * @param {number} strength Up to 1.
      */
     #addOnionFrame(frame, offset, strength)
     {
@@ -1193,20 +1168,19 @@ class HTMLFrameSeqElement extends HTMLElement
         frame.toggleAttribute('inert', true);
         if(this.#srcFrames)
         {
-            // Pages can only reach these images through their parts.
+            // Pages can only style these images through their parts.
             frame.part.add(offset < 0 ? 'onion-before' : 'onion-after');
         }
     }
 
     #clearOnionFrames()
     {
-        // An overlay may have been removed or replaced by a new src pattern.
         for(const [frame, inert] of this.#onionFrames)
         {
             frame.removeAttribute('data-frame-seq-onion');
             frame.style.removeProperty('--frame-seq-onion-strength');
             frame.toggleAttribute('inert', inert);
-            // Nested frames may have parts of their own, which are left alone.
+            // Leave the page's own parts alone.
             if(frame.getRootNode() === this.shadowRoot)
             {
                 frame.part.remove('onion-before', 'onion-after');
@@ -1227,10 +1201,8 @@ class HTMLFrameSeqElement extends HTMLElement
             this.dispatchEvent(new Event('enterFrame'));
         }
 
-        // Change the layout and the visible frames in the same redraw.
         this.#clearOnionFrames();
-        // Not limited by how near the current frame is to an end, or the overlays would get
-        // stronger and weaker during playback.
+        // Ignores how near the current frame is to an end, or the opacity would vary during playback.
         const most = this.isConnected ? Math.max(0, frames.length - 1) : 0;
         const before = Math.min(this.onionBefore, most);
         const after = Math.min(this.onionAfter, most);
@@ -1261,7 +1233,7 @@ class HTMLFrameSeqElement extends HTMLElement
 
 
 
-// Defined last: connectedCallback can run synchronously here and needs everything above.
+// Defined last, as connectedCallback can run synchronously here.
 if(!customElements.get('frame-seq'))
 {
     customElements.define('frame-seq', HTMLFrameSeqElement);
