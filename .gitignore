@@ -64,7 +64,7 @@ typings/
 **/_notes/
 
 # Build artefacts
-docs/
+docs/api/
 
 # Editor settings
 .vscode/
