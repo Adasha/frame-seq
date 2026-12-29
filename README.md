@@ -18,7 +18,7 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 * methods and events for controlling it from your own scripts
 * optional [player controls](docs/player.md), with an advanced mode for animators
 
-[Planned](https://github.com/Adasha/frame-seq/milestone/2): sprite sheets ([#16](https://github.com/Adasha/frame-seq/issues/16)), video frames ([#17](https://github.com/Adasha/frame-seq/issues/17)), and blend modes and tinting for onion skinning ([#41](https://github.com/Adasha/frame-seq/issues/41)).
+[Planned](https://github.com/Adasha/frame-seq/milestone/2): sprite sheets ([#16](https://github.com/Adasha/frame-seq/issues/16)) and video frames ([#17](https://github.com/Adasha/frame-seq/issues/17)).
 
 
 

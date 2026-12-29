@@ -66,6 +66,58 @@ function getOnionFadeStyles(before, after) {
   return `${getRule(1, strength)}
         @supports (opacity: pow(1, 1)) { ${getRule(fade, `pow(${strength}, ${fade})`)} }`;
 }
+const SVG_NS = "http://www.w3.org/2000/svg";
+const ONION_TINT_MATRIX = "0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -0.3333 -0.3333 -0.3333 0 1";
+let nextOnionTintId = 0;
+function createOnionTintFilter(id) {
+  const filter = document.createElementNS(SVG_NS, "filter");
+  filter.id = id;
+  filter.setAttribute("color-interpolation-filters", "sRGB");
+  const mask = document.createElementNS(SVG_NS, "feColorMatrix");
+  mask.setAttribute("type", "matrix");
+  mask.setAttribute("values", ONION_TINT_MATRIX);
+  mask.setAttribute("result", "mask");
+  const clip = document.createElementNS(SVG_NS, "feComposite");
+  clip.setAttribute("in", "mask");
+  clip.setAttribute("in2", "SourceGraphic");
+  clip.setAttribute("operator", "in");
+  clip.setAttribute("result", "lines");
+  const flood = document.createElementNS(SVG_NS, "feFlood");
+  flood.setAttribute("flood-color", "transparent");
+  flood.setAttribute("result", "flood");
+  const composite = document.createElementNS(SVG_NS, "feComposite");
+  composite.setAttribute("in", "flood");
+  composite.setAttribute("in2", "lines");
+  composite.setAttribute("operator", "in");
+  composite.setAttribute("result", "tinted");
+  const blend = document.createElementNS(SVG_NS, "feBlend");
+  blend.setAttribute("in", "tinted");
+  blend.setAttribute("in2", "SourceGraphic");
+  blend.setAttribute("mode", "normal");
+  filter.append(mask, clip, flood, composite, blend);
+  return filter;
+}
+function createOnionTintSvg(id) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("aria-hidden", "true");
+  svg.style.cssText = "position: absolute; width: 0; height: 0; overflow: hidden;";
+  const before = createOnionTintFilter(`${id}-before`);
+  const after = createOnionTintFilter(`${id}-after`);
+  svg.append(before, after);
+  return { svg, before: before.querySelector("feFlood"), after: after.querySelector("feFlood") };
+}
+function getOnionTintStyles(id) {
+  return `
+        ::slotted([data-frame-seq-onion][inert]), [part~=frame][data-frame-seq-onion][inert] {
+            mix-blend-mode: var(--frame-seq-onion-blend, normal);
+        }
+        ::slotted([data-frame-seq-onion][inert][data-frame-seq-onion^="-"]), [part~=frame][data-frame-seq-onion][inert][data-frame-seq-onion^="-"] {
+            filter: url(#${id}-before);
+        }
+        ::slotted([data-frame-seq-onion][inert]:not([data-frame-seq-onion^="-"])), [part~=frame][data-frame-seq-onion][inert]:not([data-frame-seq-onion^="-"]) {
+            filter: url(#${id}-after);
+        }`;
+}
 const BOX_STYLES = `
     :host { display: inline-grid; grid-template: 100% / 100%; min-height: 0; overflow: clip; }
     :host([hidden]) { display: none; }
@@ -130,6 +182,15 @@ class HTMLFrameSeqElement extends HTMLElement {
   #onionFrames = /* @__PURE__ */ new Map();
   // The current frame, while overlays are attached to it.
   #onionAnchor = null;
+  // A prefix for the tint filters' ids, unique to this element.
+  #onionTintId = `frame-seq-onion-${++nextOnionTintId}`;
+  // Tint filters: in the page for nested frames, and in the shadow root for
+  // generated ones, as each can only reference filters in its own tree. Also the
+  // colours they were last given.
+  #onionTint = null;
+  #onionTintColors = { before: "transparent", after: "transparent" };
+  // Catches a page changing the tint properties while the element is still.
+  #onionTintObserver = new MutationObserver(() => this.#syncOnionTint());
   #currentFrame = 1;
   /** @type {PlaybackState} */
   #state = "stopped";
@@ -428,6 +489,8 @@ class HTMLFrameSeqElement extends HTMLElement {
   }
   // LIFECYCLE
   connectedCallback() {
+    this.#createOnionTintFilters();
+    this.#onionTintObserver.observe(this, { attributes: true, attributeFilter: ["style", "class"] });
     if (this.#initialised) {
       if (this.playing) {
         this.#startPlayback();
@@ -457,6 +520,11 @@ class HTMLFrameSeqElement extends HTMLElement {
     this.#stopPlayback();
     this.#cancelRender();
     this.#clearOnionFrames();
+    this.#onionTintObserver.disconnect();
+    this.#onionTint?.page.svg.remove();
+    this.#onionTint?.shadow.svg.remove();
+    this.#onionTint = null;
+    this.#onionTintColors = { before: "transparent", after: "transparent" };
   }
   attributeChangedCallback(name, oldValue, newValue) {
     if (name === "fps") {
@@ -585,7 +653,7 @@ class HTMLFrameSeqElement extends HTMLElement {
             :host { ${width && `width: ${width};`} ${height && `height: ${height};`} ${ratio} }
             ::slotted(*), [part~=frame] { object-fit: ${this.fit}; }`;
     const { before, after } = this.#onionReach;
-    this.#boxStyles.replaceSync(before || after ? ONION_STYLES + getOnionFadeStyles(before, after) + box : box);
+    this.#boxStyles.replaceSync(before || after ? ONION_STYLES + getOnionFadeStyles(before, after) + getOnionTintStyles(this.#onionTintId) + box : box);
   }
   /**
    * Replace the generated images with those for a new 'src' pattern.
@@ -820,6 +888,40 @@ class HTMLFrameSeqElement extends HTMLElement {
     this.#onionAnchor?.removeAttribute("data-frame-seq-onion-anchor");
     this.#onionAnchor = null;
   }
+  /**
+   * Create the tint filters, so that nested frames and generated ones each have
+   * one they can reference. Each element has its own, so its colours can differ
+   * from other elements'.
+   */
+  #createOnionTintFilters() {
+    if (this.#onionTint || !this.ownerDocument?.body) {
+      return;
+    }
+    const page = createOnionTintSvg(this.#onionTintId);
+    const shadow = createOnionTintSvg(this.#onionTintId);
+    this.ownerDocument.body.append(page.svg);
+    this.shadowRoot.append(shadow.svg);
+    this.#onionTint = { page, shadow };
+  }
+  /**
+   * Keep the tint filters in step with the CSS properties, which a page can
+   * change at any time.
+   */
+  #syncOnionTint() {
+    const style = getComputedStyle(this);
+    for (const side of ["before", "after"]) {
+      let color = style.getPropertyValue(`--frame-seq-onion-tint-${side}`).trim();
+      if (color && !(typeof CSS !== "undefined" && CSS.supports?.("color", color))) {
+        color = "";
+      }
+      color ||= "transparent";
+      if (color !== this.#onionTintColors[side]) {
+        this.#onionTintColors[side] = color;
+        this.#onionTint?.page[side].setAttribute("flood-color", color);
+        this.#onionTint?.shadow[side].setAttribute("flood-color", color);
+      }
+    }
+  }
   #render() {
     this.#cancelRender();
     const frames = this.#frames;
@@ -840,6 +942,7 @@ class HTMLFrameSeqElement extends HTMLElement {
     if (before || after) {
       this.#onionAnchor = frames[current];
       this.#onionAnchor.toggleAttribute("data-frame-seq-onion-anchor", true);
+      this.#syncOnionTint();
     }
     frames.forEach((frame, i) => {
       let offset = i - current;

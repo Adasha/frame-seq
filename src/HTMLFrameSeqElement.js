@@ -102,6 +102,91 @@ function getOnionFadeStyles(before, after)
         @supports (opacity: pow(1, 1)) { ${getRule(fade, `pow(${strength}, ${fade})`)} }`;
 }
 
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+// Alpha = 1 - luminance: dark lines stay, white paper fades out.
+const ONION_TINT_MATRIX = '0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -0.3333 -0.3333 -0.3333 0 1';
+
+let nextOnionTintId = 0;
+
+/**
+ * A filter that recolours a frame's dark lines and makes its light background
+ * transparent. With a transparent flood it passes the frame through unchanged.
+ * @param {string} id
+ * @returns {SVGFilterElement}
+ */
+function createOnionTintFilter(id)
+{
+    const filter = document.createElementNS(SVG_NS, 'filter');
+    filter.id = id;
+    filter.setAttribute('color-interpolation-filters', 'sRGB');
+
+    const mask = document.createElementNS(SVG_NS, 'feColorMatrix');
+    mask.setAttribute('type', 'matrix');
+    mask.setAttribute('values', ONION_TINT_MATRIX);
+    mask.setAttribute('result', 'mask');
+
+    // Keep the frame's own transparency, e.g. around the lines of a PNG.
+    const clip = document.createElementNS(SVG_NS, 'feComposite');
+    clip.setAttribute('in', 'mask');
+    clip.setAttribute('in2', 'SourceGraphic');
+    clip.setAttribute('operator', 'in');
+    clip.setAttribute('result', 'lines');
+
+    const flood = document.createElementNS(SVG_NS, 'feFlood');
+    flood.setAttribute('flood-color', 'transparent');
+    flood.setAttribute('result', 'flood');
+
+    const composite = document.createElementNS(SVG_NS, 'feComposite');
+    composite.setAttribute('in', 'flood');
+    composite.setAttribute('in2', 'lines');
+    composite.setAttribute('operator', 'in');
+    composite.setAttribute('result', 'tinted');
+
+    const blend = document.createElementNS(SVG_NS, 'feBlend');
+    blend.setAttribute('in', 'tinted');
+    blend.setAttribute('in2', 'SourceGraphic');
+    blend.setAttribute('mode', 'normal');
+
+    filter.append(mask, clip, flood, composite, blend);
+    return filter;
+}
+
+/**
+ * Both tint filters, in a hidden SVG.
+ * @param {string} id The prefix of the filter ids.
+ * @returns {{ svg: SVGSVGElement, before: SVGElement, after: SVGElement }}
+ */
+function createOnionTintSvg(id)
+{
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.style.cssText = 'position: absolute; width: 0; height: 0; overflow: hidden;';
+    const before = createOnionTintFilter(`${id}-before`);
+    const after = createOnionTintFilter(`${id}-after`);
+    svg.append(before, after);
+    return { svg, before: before.querySelector('feFlood'), after: after.querySelector('feFlood') };
+}
+
+/**
+ * Styles for the blend mode and the tint filters.
+ * @param {string} id The prefix of this element's tint filter ids.
+ * @returns {string}
+ */
+function getOnionTintStyles(id)
+{
+    return `
+        ::slotted([data-frame-seq-onion][inert]), [part~=frame][data-frame-seq-onion][inert] {
+            mix-blend-mode: var(--frame-seq-onion-blend, normal);
+        }
+        ::slotted([data-frame-seq-onion][inert][data-frame-seq-onion^="-"]), [part~=frame][data-frame-seq-onion][inert][data-frame-seq-onion^="-"] {
+            filter: url(#${id}-before);
+        }
+        ::slotted([data-frame-seq-onion][inert]:not([data-frame-seq-onion^="-"])), [part~=frame][data-frame-seq-onion][inert]:not([data-frame-seq-onion^="-"]) {
+            filter: url(#${id}-after);
+        }`;
+}
+
 // Fits frames to the element's own size, which page styles can override. Frame sizes are
 // !important because resets such as img { max-width: 100%; height: auto } would break the fit.
 const BOX_STYLES = `
@@ -249,6 +334,15 @@ class HTMLFrameSeqElement extends HTMLElement
     #onionFrames = new Map();
     // The current frame, while overlays are attached to it.
     #onionAnchor = null;
+    // A prefix for the tint filters' ids, unique to this element.
+    #onionTintId = `frame-seq-onion-${++nextOnionTintId}`;
+    // Tint filters: in the page for nested frames, and in the shadow root for
+    // generated ones, as each can only reference filters in its own tree. Also the
+    // colours they were last given.
+    #onionTint = null;
+    #onionTintColors = { before: 'transparent', after: 'transparent' };
+    // Catches a page changing the tint properties while the element is still.
+    #onionTintObserver = new MutationObserver(() => this.#syncOnionTint());
     #currentFrame = 1;
     /** @type {PlaybackState} */
     #state = 'stopped';
@@ -662,6 +756,8 @@ class HTMLFrameSeqElement extends HTMLElement
 
     connectedCallback()
     {
+        this.#createOnionTintFilters();
+        this.#onionTintObserver.observe(this, { attributes: true, attributeFilter: ['style', 'class'] });
         if(this.#initialised)
         {
             // Re-inserted, e.g. moved in the DOM.
@@ -707,6 +803,11 @@ class HTMLFrameSeqElement extends HTMLElement
         this.#stopPlayback();
         this.#cancelRender();
         this.#clearOnionFrames();
+        this.#onionTintObserver.disconnect();
+        this.#onionTint?.page.svg.remove();
+        this.#onionTint?.shadow.svg.remove();
+        this.#onionTint = null;
+        this.#onionTintColors = { before: 'transparent', after: 'transparent' };
     }
 
     attributeChangedCallback(name, oldValue, newValue)
@@ -896,7 +997,9 @@ class HTMLFrameSeqElement extends HTMLElement
             :host { ${width && `width: ${width};`} ${height && `height: ${height};`} ${ratio} }
             ::slotted(*), [part~=frame] { object-fit: ${this.fit}; }`;
         const { before, after } = this.#onionReach;
-        this.#boxStyles.replaceSync(before || after ? ONION_STYLES + getOnionFadeStyles(before, after) + box : box);
+        this.#boxStyles.replaceSync(before || after
+            ? ONION_STYLES + getOnionFadeStyles(before, after) + getOnionTintStyles(this.#onionTintId) + box
+            : box);
     }
 
     /**
@@ -1211,6 +1314,48 @@ class HTMLFrameSeqElement extends HTMLElement
         this.#onionAnchor = null;
     }
 
+    /**
+     * Create the tint filters, so that nested frames and generated ones each have
+     * one they can reference. Each element has its own, so its colours can differ
+     * from other elements'.
+     */
+    #createOnionTintFilters()
+    {
+        if(this.#onionTint || !this.ownerDocument?.body)
+        {
+            return;
+        }
+        const page = createOnionTintSvg(this.#onionTintId);
+        const shadow = createOnionTintSvg(this.#onionTintId);
+        this.ownerDocument.body.append(page.svg);
+        this.shadowRoot.append(shadow.svg);
+        this.#onionTint = { page, shadow };
+    }
+
+    /**
+     * Keep the tint filters in step with the CSS properties, which a page can
+     * change at any time.
+     */
+    #syncOnionTint()
+    {
+        const style = getComputedStyle(this);
+        for(const side of ['before', 'after'])
+        {
+            let color = style.getPropertyValue(`--frame-seq-onion-tint-${side}`).trim();
+            if(color && !(typeof CSS !== 'undefined' && CSS.supports?.('color', color)))
+            {
+                color = '';
+            }
+            color ||= 'transparent';
+            if(color !== this.#onionTintColors[side])
+            {
+                this.#onionTintColors[side] = color;
+                this.#onionTint?.page[side].setAttribute('flood-color', color);
+                this.#onionTint?.shadow[side].setAttribute('flood-color', color);
+            }
+        }
+    }
+
     #render()
     {
         this.#cancelRender();
@@ -1239,6 +1384,7 @@ class HTMLFrameSeqElement extends HTMLElement
         {
             this.#onionAnchor = frames[current];
             this.#onionAnchor.toggleAttribute('data-frame-seq-onion-anchor', true);
+            this.#syncOnionTint();
         }
         frames.forEach((frame, i) => {
             let offset = i - current;

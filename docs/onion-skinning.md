@@ -29,6 +29,26 @@ For example, this leaves a strong, even trail:
 
 
 
+## Blend mode and tinting
+
+The overlays are drawn over the current frame as they are, so the white paper of an earlier frame can cover the lines of the one you are on. Two settings change that, and give each side its own colour:
+
+| Property | Default | Description |
+|---|---|---|
+| `--frame-seq-onion-blend` | `normal` | How the overlays blend with the frames below them, as in CSS [`mix-blend-mode`](https://developer.mozilla.org/en-US/docs/Web/CSS/mix-blend-mode). `multiply` keeps dark lines on white paper clear, because the white no longer covers the current frame. |
+| `--frame-seq-onion-tint-before` | `transparent` | A colour for the dark lines of earlier frames. |
+| `--frame-seq-onion-tint-after` | `transparent` | A colour for the dark lines of later frames. |
+
+```HTML
+<frame-seq src="walk/walk[0001-0008].png" onion-before="2" onion-after="2" style="--frame-seq-onion-blend: multiply; --frame-seq-onion-opacity: 0.5; --frame-seq-onion-tint-before: #c00; --frame-seq-onion-tint-after: #06c"></frame-seq>
+```
+
+Tinting keeps the dark lines and drops the light background, so only the lines are coloured. It suits drawings on a light background; lines lighter than their background are not tinted.
+
+The default opacity is chosen for normal blending. With `multiply`, white no longer covers the current frame, so raise `--frame-seq-onion-opacity` to about 0.5 to keep the overlays as strong as they were.
+
+
+
 ## Layout and order
 
 Only the current frame affects the layout and receives input. The overlays take its position and size, and images are scaled to fit that without being stretched, unless `fit` says otherwise.
@@ -67,8 +87,8 @@ The attribute's value is the frame's position relative to the current one, such 
 For example, dark drawings on white paper are clearer if they are multiplied, because the white no longer covers the current frame. This also makes the earlier frames stronger than the later ones:
 
 ```css
-frame-seq::part(onion-before) { mix-blend-mode: multiply; --frame-seq-onion-opacity: 0.5; }
-frame-seq::part(onion-after) { mix-blend-mode: multiply; --frame-seq-onion-opacity: 0.2; }
+frame-seq::part(onion-before) { --frame-seq-onion-blend: multiply; --frame-seq-onion-opacity: 0.5; }
+frame-seq::part(onion-after) { --frame-seq-onion-blend: multiply; --frame-seq-onion-opacity: 0.2; }
 ```
 
 Overlays blend with the other frames, but not with the page behind the element.

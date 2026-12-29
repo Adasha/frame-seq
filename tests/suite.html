@@ -26,6 +26,7 @@
             figure img { display: block; width: 120px; }
             .multiply::part(onion-before) { mix-blend-mode: multiply; --frame-seq-onion-opacity: 0.5; }
             .multiply::part(onion-after) { mix-blend-mode: multiply; --frame-seq-onion-opacity: 0.2; }
+            .tinted { --frame-seq-onion-blend: multiply; --frame-seq-onion-opacity: 0.5; --frame-seq-onion-tint-before: #c00; --frame-seq-onion-tint-after: #06c; }
             .bar { padding: 0.5rem 1rem; border: 2px solid #333; font: bold 2rem/1 system-ui, sans-serif; background: repeating-linear-gradient(45deg, #fff 0 10px, #eef 10px 20px); }
         </style>
     </head>
@@ -376,6 +377,13 @@
                 <p>The current pose is completely black, and earlier poses are darker than later ones.</p>
                 <div class="live">
                     <frame-seq class="multiply" src="walk/walk[0001-0008].png" width="320" height="320" onion-before="3" onion-after="3"></frame-seq>
+                </div>
+            </section>
+            <section id="onion-tinted">
+                <h3>Blend mode and tinting</h3>
+                <p>The current pose is completely black, with earlier poses in red and later ones in blue.</p>
+                <div class="live">
+                    <frame-seq class="tinted" src="walk/walk[0001-0008].png" width="320" height="320" onion-before="3" onion-after="3"></frame-seq>
                 </div>
             </section>
             <section id="onion-padding">

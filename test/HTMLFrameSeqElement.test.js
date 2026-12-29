@@ -1144,6 +1144,45 @@ describe('<frame-seq>', () => {
             el.remove();
             expect(next.hasAttribute('inert')).toBe(false);
         });
+
+        it('lets the page choose how the overlays blend, and gives each side its own tint filter', async () => {
+            const replaceSync = vi.spyOn(CSSStyleSheet.prototype, 'replaceSync');
+            mount('onion-before onion-after', 3);
+            const css = replaceSync.mock.lastCall[0];
+            expect(css).toContain('mix-blend-mode: var(--frame-seq-onion-blend, normal)');
+            const id = document.querySelector('svg[aria-hidden="true"] filter').id.replace(/-before$/, '');
+            expect(css).toContain(`filter: url(#${id}-before)`);
+            expect(css).toContain(`filter: url(#${id}-after)`);
+            replaceSync.mockRestore();
+        });
+
+        it('tints the overlays on each side, in a filter both kinds of frame can reach', async () => {
+            const el = mount('onion-before onion-after', 3);
+            const floods = root => [...root.querySelectorAll('feFlood')].map(feFlood => feFlood.getAttribute('flood-color'));
+            expect(floods(document)).toEqual(['transparent', 'transparent']);
+            expect(floods(el.shadowRoot)).toEqual(['transparent', 'transparent']);
+            el.style.setProperty('--frame-seq-onion-tint-before', 'red');
+            el.style.setProperty('--frame-seq-onion-tint-after', 'blue');
+            await nextFrame();
+            expect(floods(document)).toEqual(['red', 'blue']);
+            expect(floods(el.shadowRoot)).toEqual(['red', 'blue']);
+            el.remove();
+            expect(document.querySelector('svg[aria-hidden="true"]')).toBeNull();
+        });
+
+        it('falls back to no tint for a colour it does not understand', async () => {
+            const el = mount('onion-before', 3);
+            el.style.setProperty('--frame-seq-onion-tint-before', 'not-a-colour');
+            await nextFrame();
+            expect(document.querySelector('svg[aria-hidden="true"] feFlood').getAttribute('flood-color')).toBe('transparent');
+        });
+
+        it('gives each element its own tint filters', () => {
+            document.body.innerHTML = '<frame-seq onion-before><span>1</span><span>2</span></frame-seq><frame-seq onion-before><span>1</span><span>2</span></frame-seq>';
+            const ids = [...document.querySelectorAll('svg[aria-hidden="true"] filter')].map(filter => filter.id);
+            expect(new Set(ids).size).toBe(ids.length);
+            expect(ids).toHaveLength(4);
+        });
     });
 
     describe('sizing', () => {
