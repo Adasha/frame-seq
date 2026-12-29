@@ -553,6 +553,33 @@ describe('<frame-seq>', () => {
             expect(el.totalFrames).toBe(expected.length);
         });
 
+        it('cuts a sprite sheet into frames from left to right, then top to bottom', () => {
+            const create = vi.spyOn(document, 'createElement');
+            const drawImage = vi.fn();
+            const context = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage });
+            try
+            {
+                const el = mountSrc('walk.png[3x2]');
+                expect(el.totalFrames).toBe(6);
+                const sheets = create.mock.results.map(result => result.value).filter(node => node instanceof HTMLImageElement);
+                expect(sheets).toHaveLength(1);
+                const [sheet] = sheets;
+                expect(sheet.getAttribute('src')).toBe('walk.png');
+                Object.defineProperties(sheet, { naturalWidth: { value: 90 }, naturalHeight: { value: 40 } });
+                sheet.dispatchEvent(new Event('load'));
+                expect(drawImage).toHaveBeenCalledTimes(6);
+                expect(drawImage).toHaveBeenNthCalledWith(5, sheet, 30, 20, 30, 20, 0, 0, 30, 20);
+                el.src = 'f[1-2].png';
+                expect(el.shadowRoot.querySelector('canvas')).toBeNull();
+                expect(urls(el)).toEqual(['f1.png', 'f2.png']);
+            }
+            finally
+            {
+                create.mockRestore();
+                context.mockRestore();
+            }
+        });
+
         it('shows one frame at a time, starting as soon as it is connected', async () => {
             const el = mountSrc('f[1-3].png');
             expect(visible(el)).toEqual(['f1.png']);
@@ -592,7 +619,7 @@ describe('<frame-seq>', () => {
             expect(visible(el)).toEqual(['g2.png']);
         });
 
-        it.each(['f.png', 'f[a-b].png', 'f[1-2]_[1-2].png', 'f[1-10001].png'])('warns about %s and uses the children', src => {
+        it.each(['f.png', 'f[a-b].png', 'f[1-2]_[1-2].png', 'f[1-10001].png', 'f.png[0x3]', 'f.png[101x100]'])('warns about %s and uses the children', src => {
             const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
             const el = mountSrc(src, '', '<span>a</span>');
             expect(warn).toHaveBeenCalledTimes(1);
@@ -632,6 +659,11 @@ describe('<frame-seq>', () => {
                 await vi.waitFor(() => expect(el.loaded).toBe(true));
                 expect(decoded.at(-1)).toBe('h1.png');
                 expect(loaded).toHaveBeenCalledTimes(2);
+
+                el.src = 'walk.png[4x2]';
+                await vi.waitFor(() => expect(el.loaded).toBe(true));
+                expect(decoded.slice(5)).toEqual(['walk.png']);
+                expect(loaded).toHaveBeenCalledTimes(3);
             }
             finally
             {

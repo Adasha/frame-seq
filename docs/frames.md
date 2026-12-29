@@ -30,6 +30,20 @@ frame-seq::part(frame) { border-radius: 8px; }
 
 
 
+## Sprite sheets
+
+To play a single image containing a grid of equally sized frames, append `[columnsxrows]` to its URL:
+
+```HTML
+<frame-seq src="walk.png[4x2]" fps="12" autoplay loop></frame-seq>
+```
+
+This loads `walk.png` once and plays eight frames, left to right across the top row, then across the bottom row. A 400 × 160 image gives eight 100 × 80 frames. Use a sheet without margins or gaps, with dimensions that divide evenly by the grid size.
+
+Each cell becomes a canvas in the shadow DOM. Style the frames with `::part(frame)`, just as for filename patterns. The grid gives the frame count immediately, and `preload` waits for the shared image.
+
+
+
 ## Frame order
 
 `data-sorting` sets the order of the frames:

@@ -100,6 +100,33 @@
     const step = Number(last) < start ? -1 : 1;
     return Array.from({ length: count }, (_, i) => before + String(start + i * step).padStart(digits, "0") + after);
   }
+  function spriteSheet(pattern) {
+    const match = pattern.match(/^(.+)\[(\d+)x(\d+)\]$/);
+    if (!match) {
+      return null;
+    }
+    const columns = Number(match[2]);
+    const rows = Number(match[3]);
+    const count = columns * rows;
+    if (!columns || !rows || count > MAX_SRC_FRAMES) {
+      return null;
+    }
+    const frames = Array.from({ length: count }, () => document.createElement("canvas"));
+    const image = document.createElement("img");
+    image.addEventListener("load", () => {
+      const width = image.naturalWidth / columns;
+      const height = image.naturalHeight / rows;
+      frames.forEach((frame, i) => {
+        frame.width = width;
+        frame.height = height;
+        const x = i % columns * width;
+        const y = Math.floor(i / columns) * height;
+        frame.getContext("2d").drawImage(image, x, y, width, height, 0, 0, width, height);
+      });
+    }, { once: true });
+    image.src = match[1];
+    return { image, frames };
+  }
   function getFrameFilename(frame) {
     const img = frame instanceof HTMLImageElement ? frame : frame.querySelector("img");
     const src = img?.getAttribute("src")?.trim() ?? "";
@@ -154,8 +181,9 @@
     // Cached filename sort, and the entries it was made from.
     #sortedFrames = [];
     #sortedFrom = [];
-    // Images created from the 'src' pattern, or null to use the child elements.
+    // Frames created from the 'src' pattern, or null to use the child elements.
     #srcFrames = null;
+    #sheetImage;
     constructor() {
       super();
       const shadow = this.attachShadow({ mode: "open" });
@@ -232,8 +260,8 @@
       return steps / this.fps;
     }
     /**
-     * The pattern for a numbered image sequence, e.g. `walk[0001-0008].png`.
-     * While it is valid, its images are used instead of the child elements.
+     * A numbered image sequence (`walk[0001-0008].png`) or sprite sheet (`walk.png[4x2]`).
+     * While it is valid, its frames are used instead of the child elements.
      * @type {string | null}
      */
     get src() {
@@ -590,24 +618,28 @@
       this.#boxStyles.replaceSync(before || after ? ONION_STYLES + getOnionFadeStyles(before, after) + box : box);
     }
     /**
-     * Replace the generated images with those for a new 'src' pattern.
+     * Replace the generated frames with those for a new 'src' pattern.
      * @param {string | null} src
      */
     #applySrc(src) {
-      const urls = src ? expandSrc(src) : null;
-      if (src && !urls) {
-        console.warn(`frame-seq: src "${src}" needs one number range of up to ${MAX_SRC_FRAMES} frames, e.g. "walk[0001-0008].png". Using child elements.`);
+      const sheet = src ? spriteSheet(src) : null;
+      const urls = src && !sheet ? expandSrc(src) : null;
+      if (src && !urls && !sheet) {
+        console.warn(`frame-seq: src "${src}" needs a number range or sprite grid of up to ${MAX_SRC_FRAMES} frames, e.g. "walk[0001-0008].png" or "walk.png[4x2]". Using child elements.`);
       }
-      this.#srcFrames?.forEach((img) => img.remove());
-      this.#srcFrames = urls?.map((url) => {
+      this.#srcFrames?.forEach((frame) => frame.remove());
+      this.#sheetImage = sheet?.image;
+      this.#srcFrames = sheet?.frames ?? urls?.map((url) => {
         const img = document.createElement("img");
         img.alt = "";
-        img.part = "frame";
-        img.style.display = "none";
         img.src = url;
         return img;
       }) ?? null;
-      this.#slot.style.display = urls ? "none" : "";
+      this.#srcFrames?.forEach((frame) => {
+        frame.part = "frame";
+        frame.style.display = "none";
+      });
+      this.#slot.style.display = this.#srcFrames ? "none" : "";
       this.shadowRoot.append(...this.#srcFrames ?? []);
       if (this.#loaded) {
         this.#loaded = false;
@@ -633,7 +665,8 @@
         let srcFrames;
         do {
           srcFrames = this.#srcFrames;
-          await Promise.all(this.#frames.flatMap(getFrameImages).map(decodeImage));
+          const images = this.#sheetImage ? [this.#sheetImage] : this.#frames.flatMap(getFrameImages);
+          await Promise.all(images.map(decodeImage));
         } while (srcFrames !== this.#srcFrames);
         this.#loaded = true;
         this.dispatchEvent(new Event("loaded"));
@@ -656,7 +689,7 @@
         }
         upcoming.add(frames[position.frame - 1]);
       }
-      return [...upcoming].flatMap(getFrameImages);
+      return this.#sheetImage && upcoming.size ? [this.#sheetImage] : [...upcoming].flatMap(getFrameImages);
     }
     /** Start decoding any upcoming images that are not already in the buffer. */
     #fillBuffer() {
