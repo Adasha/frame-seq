@@ -114,6 +114,18 @@ describe('<frame-seq-player>', () => {
         expect(seq.currentFrame).toBe(5);
     });
 
+    it.each(['before', 'after'])('toggles the onion skin %s the current frame', direction => {
+        const { seq, part, advanced } = mount();
+        const button = part(`onion-${direction}-button`);
+        expect(advanced.contains(button)).toBe(true);
+        expect(button.getAttribute('aria-pressed')).toBe('false');
+        button.click();
+        expect(seq.hasAttribute(`onion-${direction}`)).toBe(true);
+        expect(button.getAttribute('aria-pressed')).toBe('true');
+        seq.removeAttribute(`onion-${direction}`);
+        expect(button.getAttribute('aria-pressed')).toBe('false');
+    });
+
     it.each(['reverse', 'pingpong'])('toggles %s and follows the attribute', property => {
         const { seq, part } = mount();
         const button = part(`${property}-button`);

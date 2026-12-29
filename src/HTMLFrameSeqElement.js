@@ -43,6 +43,19 @@ const FILENAME_ORDER = new Intl.Collator('en', { numeric: true });
 
 const FITS = ['contain', 'cover', 'fill', 'none', 'scale-down'];
 
+// Only the current frame participates in sizing. Keep the overlays above it
+// even for opaque images, without changing the frames' own inline styles.
+const ONION_STYLES = `
+    :host { display: inline-grid; position: relative; isolation: isolate; overflow: clip; }
+    :host([hidden]) { display: none; }
+    ::slotted([data-frame-seq-onion][inert]), [part=frame][data-frame-seq-onion][inert] {
+        position: absolute !important;
+        inset: 0 !important;
+        z-index: 1 !important;
+        opacity: var(--frame-seq-onion-opacity, 0.25) !important;
+        pointer-events: none !important;
+    }`;
+
 // Lays frames out in a box of the element's own size. Used only when it has one.
 // Page styles beat :host and ::slotted, so a page can still set its own size, display or
 // object-fit. The frame sizes are !important because common resets such as
@@ -186,10 +199,13 @@ function isImageReady(img)
  */
 class HTMLFrameSeqElement extends HTMLElement
 {
-    static observedAttributes = ['autoplay', 'buffer', 'data-sorting', 'firstframe', 'fit', 'fps', 'height', 'loop', 'pingpong', 'preload', 'reverse', 'src', 'width'];
+    static observedAttributes = ['autoplay', 'buffer', 'data-sorting', 'firstframe', 'fit', 'fps', 'height', 'loop', 'onion-after', 'onion-before', 'pingpong', 'preload', 'reverse', 'src', 'width'];
 
     #slot;
     #boxStyles = new CSSStyleSheet();
+    #onionEnabled = false;
+    // Remember the original attributes of each overlay, including removed frames.
+    #onionFrames = new Map();
     #currentFrame = 1;
     /** @type {PlaybackState} */
     #state = 'stopped';
@@ -356,6 +372,28 @@ class HTMLFrameSeqElement extends HTMLElement
     set loop(value)
     {
         this.toggleAttribute('loop', Boolean(value));
+    }
+
+    /** Show the preceding frame as a faded overlay. */
+    get onionBefore()
+    {
+        return this.hasAttribute('onion-before');
+    }
+
+    set onionBefore(value)
+    {
+        this.toggleAttribute('onion-before', Boolean(value));
+    }
+
+    /** Show the following frame as a faded overlay. */
+    get onionAfter()
+    {
+        return this.hasAttribute('onion-after');
+    }
+
+    set onionAfter(value)
+    {
+        this.toggleAttribute('onion-after', Boolean(value));
     }
 
     get reverse()
@@ -608,6 +646,7 @@ class HTMLFrameSeqElement extends HTMLElement
     {
         this.#stopPlayback();
         this.#cancelRender();
+        this.#clearOnionFrames();
     }
 
     attributeChangedCallback(name, oldValue, newValue)
@@ -633,6 +672,13 @@ class HTMLFrameSeqElement extends HTMLElement
         else if(name === 'pingpong')
         {
             this.#returning = false;
+        }
+        else if(name === 'onion-before' || name === 'onion-after')
+        {
+            if(this.isConnected)
+            {
+                this.#requestRender();
+            }
         }
         else if(name === 'data-sorting')
         {
@@ -779,9 +825,10 @@ class HTMLFrameSeqElement extends HTMLElement
         const ratio = [width, height].every(size => /px$/i.test(size))
             ? `aspect-ratio: ${parseFloat(width)} / ${parseFloat(height)};`
             : '';
-        this.#boxStyles.replaceSync(!width && !height && !this.hasAttribute('fit') ? '' : `${BOX_STYLES}
+        const box = !width && !height && !this.hasAttribute('fit') ? '' : `${BOX_STYLES}
             :host { ${width && `width: ${width};`} ${height && `height: ${height};`} ${ratio} }
-            ::slotted(*), [part=frame] { object-fit: ${this.fit}; }`);
+            ::slotted(*), [part=frame] { object-fit: ${this.fit}; }`;
+        this.#boxStyles.replaceSync(this.#onionEnabled ? ONION_STYLES + box : box);
     }
 
     /**
@@ -1047,21 +1094,51 @@ class HTMLFrameSeqElement extends HTMLElement
         }
     }
 
+    #clearOnionFrames()
+    {
+        // An overlay may have been removed or replaced by a new src pattern.
+        for(const [frame, { inert, marked }] of this.#onionFrames)
+        {
+            frame.toggleAttribute('data-frame-seq-onion', marked);
+            frame.toggleAttribute('inert', inert);
+        }
+        this.#onionFrames.clear();
+    }
+
     #render()
     {
         this.#cancelRender();
 
         const frames = this.#frames;
-        if(frames.length === 0)
+        if(frames.length)
         {
-            return;
+            this.dispatchEvent(new Event('enterFrame'));
         }
 
-        this.dispatchEvent(new Event('enterFrame'));
+        // Change the layout and the visible frames in the same redraw.
+        this.#clearOnionFrames();
+        const enabled = this.onionBefore || this.onionAfter;
+        if(enabled !== this.#onionEnabled)
+        {
+            this.#onionEnabled = enabled;
+            this.#applySize();
+        }
 
         const current = this.#currentFrame - 1;
+        const before = this.onionBefore && this.isConnected ? current - 1 : -1;
+        const after = this.onionAfter && this.isConnected ? current + 1 : -1;
         frames.forEach((frame, i) => {
-            frame.style.display = i === current ? '' : 'none';
+            const overlay = i === before || i === after;
+            if(overlay)
+            {
+                this.#onionFrames.set(frame, {
+                    inert: frame.hasAttribute('inert'),
+                    marked: frame.hasAttribute('data-frame-seq-onion'),
+                });
+                frame.toggleAttribute('data-frame-seq-onion', true);
+                frame.toggleAttribute('inert', true);
+            }
+            frame.style.display = i === current || overlay ? '' : 'none';
         });
     }
 }

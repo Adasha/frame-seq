@@ -173,6 +173,8 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
             this.#createButton('last', 'Last frame', () => this.#seq.gotoAndPause(this.#seq.totalFrames)),
             this.#createTextToggle('reverse', 'Reverse'),
             this.#createTextToggle('pingpong', 'Ping-pong'),
+            this.#createTextToggle('onionBefore', 'Onion before', 'onion-before'),
+            this.#createTextToggle('onionAfter', 'Onion after', 'onion-after'),
             this.#createFpsField(),
         );
 
@@ -232,12 +234,12 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         return button;
     }
 
-    #createTextToggle(property, label)
+    #createTextToggle(property, label, part = property)
     {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'text';
-        button.part = `button ${property}-button`;
+        button.part = `button ${part}-button`;
         button.textContent = label;
         button.addEventListener('click', () => this.#toggle(property));
         this.#toggles.set(property, button);

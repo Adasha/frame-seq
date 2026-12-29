@@ -891,6 +891,92 @@ describe('<frame-seq>', () => {
         });
     });
 
+    describe('onion skinning', () => {
+        const visible = el => [...el.children]
+            .filter(frame => frame.style.display !== 'none').map(frame => frame.textContent);
+
+        it('shows either neighbour or both, without changing the playhead', async () => {
+            const el = mount();
+            el.gotoAndPause(3);
+            el.onionBefore = true;
+            await nextFrame();
+            expect(el.hasAttribute('onion-before')).toBe(true);
+            expect(visible(el)).toEqual(['2', '3']);
+            el.setAttribute('onion-after', '');
+            await nextFrame();
+            expect(el.onionAfter).toBe(true);
+            expect(visible(el)).toEqual(['2', '3', '4']);
+            expect(el.children[2].hasAttribute('inert')).toBe(false);
+            el.onionBefore = false;
+            await nextFrame();
+            expect(visible(el)).toEqual(['3', '4']);
+            el.onionAfter = false;
+            await nextFrame();
+            expect(visible(el)).toEqual(['3']);
+            expect(el.querySelector('[inert]')).toBeNull();
+            expect(el.currentFrame).toBe(3);
+            expect(el.paused).toBe(true);
+        });
+
+        it('uses sorted frame numbers and stops at both ends even when looping', async () => {
+            const el = mount('onion-before onion-after loop data-sorting="reverse"');
+            expect(visible(el)).toEqual(['4', '5']);
+            expect(el.children[3].hasAttribute('inert')).toBe(true);
+            el.currentFrame = 5;
+            await nextFrame();
+            expect(visible(el)).toEqual(['1', '2']);
+            expect(el.children[1].hasAttribute('inert')).toBe(true);
+        });
+
+        it('cleans up generated and slotted overlays when switching sources', () => {
+            const el = mount('onion-after');
+            const neighbour = el.children[1];
+            el.src = 'walk[1-3].png';
+            expect(neighbour.hasAttribute('inert')).toBe(false);
+            const images = el.shadowRoot.querySelectorAll('img');
+            expect([...images].map(img => img.style.display)).toEqual(['', '', 'none']);
+            expect(images[1].hasAttribute('inert')).toBe(true);
+            el.removeAttribute('src');
+            expect(images[1].hasAttribute('inert')).toBe(false);
+            expect(neighbour.hasAttribute('inert')).toBe(true);
+        });
+
+        it('removes overlay state when the last frames are removed', async () => {
+            const el = mount('onion-before onion-after', 2);
+            const overlay = el.children[1];
+            expect(overlay.hasAttribute('inert')).toBe(true);
+            el.replaceChildren();
+            await nextFrame();
+            expect(overlay.hasAttribute('inert')).toBe(false);
+            expect(overlay.hasAttribute('data-frame-seq-onion')).toBe(false);
+            el.append(overlay);
+            await nextFrame();
+            expect(visible(el)).toEqual(['2']);
+            expect(overlay.hasAttribute('inert')).toBe(false);
+        });
+
+        it('leaves author styles and existing inert attributes intact', async () => {
+            const el = mount();
+            const frame = el.children[1];
+            frame.style.opacity = '0.8';
+            frame.setAttribute('inert', '');
+            el.onionAfter = true;
+            await nextFrame();
+            el.nextFrame();
+            await nextFrame();
+            expect(frame.style.opacity).toBe('0.8');
+            expect(frame.hasAttribute('inert')).toBe(true);
+            const overlay = el.children[2];
+            expect(overlay.hasAttribute('inert')).toBe(true);
+            overlay.remove();
+            await nextFrame();
+            expect(overlay.hasAttribute('inert')).toBe(false);
+            const next = el.children[2];
+            el.remove();
+            expect(next.hasAttribute('inert')).toBe(false);
+        });
+    });
+
     describe('sizing', () => {
         // jsdom has no layout, so check the styles the element generates.
         const styles = el => el.shadowRoot.adoptedStyleSheets

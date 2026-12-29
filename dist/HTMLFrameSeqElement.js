@@ -19,6 +19,16 @@ const MAX_FRAME_GAP_MS = 250;
 const SORTINGS = ["default", "frame", "reverse"];
 const FILENAME_ORDER = new Intl.Collator("en", { numeric: true });
 const FITS = ["contain", "cover", "fill", "none", "scale-down"];
+const ONION_STYLES = `
+    :host { display: inline-grid; position: relative; isolation: isolate; overflow: clip; }
+    :host([hidden]) { display: none; }
+    ::slotted([data-frame-seq-onion][inert]), [part=frame][data-frame-seq-onion][inert] {
+        position: absolute !important;
+        inset: 0 !important;
+        z-index: 1 !important;
+        opacity: var(--frame-seq-onion-opacity, 0.25) !important;
+        pointer-events: none !important;
+    }`;
 const BOX_STYLES = `
     :host { display: inline-grid; grid-template: 100% / 100%; min-height: 0; overflow: clip; }
     :host([hidden]) { display: none; }
@@ -74,9 +84,12 @@ function isImageReady(img) {
   return !img.decode || img.complete && decodedImages.has(img);
 }
 class HTMLFrameSeqElement extends HTMLElement {
-  static observedAttributes = ["autoplay", "buffer", "data-sorting", "firstframe", "fit", "fps", "height", "loop", "pingpong", "preload", "reverse", "src", "width"];
+  static observedAttributes = ["autoplay", "buffer", "data-sorting", "firstframe", "fit", "fps", "height", "loop", "onion-after", "onion-before", "pingpong", "preload", "reverse", "src", "width"];
   #slot;
   #boxStyles = new CSSStyleSheet();
+  #onionEnabled = false;
+  // Remember the original attributes of each overlay, including removed frames.
+  #onionFrames = /* @__PURE__ */ new Map();
   #currentFrame = 1;
   /** @type {PlaybackState} */
   #state = "stopped";
@@ -200,6 +213,20 @@ class HTMLFrameSeqElement extends HTMLElement {
   }
   set loop(value) {
     this.toggleAttribute("loop", Boolean(value));
+  }
+  /** Show the preceding frame as a faded overlay. */
+  get onionBefore() {
+    return this.hasAttribute("onion-before");
+  }
+  set onionBefore(value) {
+    this.toggleAttribute("onion-before", Boolean(value));
+  }
+  /** Show the following frame as a faded overlay. */
+  get onionAfter() {
+    return this.hasAttribute("onion-after");
+  }
+  set onionAfter(value) {
+    this.toggleAttribute("onion-after", Boolean(value));
   }
   get reverse() {
     return this.hasAttribute("reverse");
@@ -376,6 +403,7 @@ class HTMLFrameSeqElement extends HTMLElement {
   disconnectedCallback() {
     this.#stopPlayback();
     this.#cancelRender();
+    this.#clearOnionFrames();
   }
   attributeChangedCallback(name, oldValue, newValue) {
     if (name === "fps") {
@@ -391,6 +419,10 @@ class HTMLFrameSeqElement extends HTMLElement {
       }
     } else if (name === "pingpong") {
       this.#returning = false;
+    } else if (name === "onion-before" || name === "onion-after") {
+      if (this.isConnected) {
+        this.#requestRender();
+      }
     } else if (name === "data-sorting") {
       if (newValue !== null && !SORTINGS.includes(newValue.toLowerCase())) {
         console.warn(`frame-seq: unknown data-sorting "${newValue}". Using "default".`);
@@ -492,9 +524,10 @@ class HTMLFrameSeqElement extends HTMLElement {
     const width = parseDimension(this.width);
     const height = parseDimension(this.height);
     const ratio = [width, height].every((size) => /px$/i.test(size)) ? `aspect-ratio: ${parseFloat(width)} / ${parseFloat(height)};` : "";
-    this.#boxStyles.replaceSync(!width && !height && !this.hasAttribute("fit") ? "" : `${BOX_STYLES}
+    const box = !width && !height && !this.hasAttribute("fit") ? "" : `${BOX_STYLES}
             :host { ${width && `width: ${width};`} ${height && `height: ${height};`} ${ratio} }
-            ::slotted(*), [part=frame] { object-fit: ${this.fit}; }`);
+            ::slotted(*), [part=frame] { object-fit: ${this.fit}; }`;
+    this.#boxStyles.replaceSync(this.#onionEnabled ? ONION_STYLES + box : box);
   }
   /**
    * Replace the generated images with those for a new 'src' pattern.
@@ -692,16 +725,39 @@ class HTMLFrameSeqElement extends HTMLElement {
       this.#renderRequest = null;
     }
   }
+  #clearOnionFrames() {
+    for (const [frame, { inert, marked }] of this.#onionFrames) {
+      frame.toggleAttribute("data-frame-seq-onion", marked);
+      frame.toggleAttribute("inert", inert);
+    }
+    this.#onionFrames.clear();
+  }
   #render() {
     this.#cancelRender();
     const frames = this.#frames;
-    if (frames.length === 0) {
-      return;
+    if (frames.length) {
+      this.dispatchEvent(new Event("enterFrame"));
     }
-    this.dispatchEvent(new Event("enterFrame"));
+    this.#clearOnionFrames();
+    const enabled = this.onionBefore || this.onionAfter;
+    if (enabled !== this.#onionEnabled) {
+      this.#onionEnabled = enabled;
+      this.#applySize();
+    }
     const current = this.#currentFrame - 1;
+    const before = this.onionBefore && this.isConnected ? current - 1 : -1;
+    const after = this.onionAfter && this.isConnected ? current + 1 : -1;
     frames.forEach((frame, i) => {
-      frame.style.display = i === current ? "" : "none";
+      const overlay = i === before || i === after;
+      if (overlay) {
+        this.#onionFrames.set(frame, {
+          inert: frame.hasAttribute("inert"),
+          marked: frame.hasAttribute("data-frame-seq-onion")
+        });
+        frame.toggleAttribute("data-frame-seq-onion", true);
+        frame.toggleAttribute("inert", true);
+      }
+      frame.style.display = i === current || overlay ? "" : "none";
     });
   }
 }

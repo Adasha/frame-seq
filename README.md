@@ -12,10 +12,11 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 * buffering and preloading
 * fits frames of different sizes to one size
 * sorts frames by filename
+* [onion skinning](#onion-skinning) to compare adjacent frames
 * methods and events for controlling it from your own scripts
 * optional [player controls](#player-controls), with an advanced mode for animators
 
-[Planned](https://github.com/Adasha/frame-seq/milestone/2): onion skinning ([#14](https://github.com/Adasha/frame-seq/issues/14)), sprite sheets ([#16](https://github.com/Adasha/frame-seq/issues/16)) and video frames ([#17](https://github.com/Adasha/frame-seq/issues/17)).
+[Planned](https://github.com/Adasha/frame-seq/milestone/2): sprite sheets ([#16](https://github.com/Adasha/frame-seq/issues/16)) and video frames ([#17](https://github.com/Adasha/frame-seq/issues/17)).
 
 
 
@@ -117,6 +118,7 @@ Boolean attributes are off unless present.
 | `reverse` | off | Boolean: Playback is in opposite direction. |
 | `pingpong` | off | Boolean: Playback turns around at the end and returns to where it started. Plays there and back once, or continuously with `loop`. Combine with `reverse` to start from the last frame. |
 | `loop` | off | Boolean: Playback automatically loops (regardless of direction). |
+| `onion-before`, `onion-after` | off | Show the previous or next frame as a faded overlay. Set both to see both neighbours. See [Onion skinning](#onion-skinning). |
 | `width`, `height` | | The size of the element, in pixels (`320`) or as a percentage (`50%`). Frames are scaled to fit. Without either, each frame keeps its own size. See [Frame sizes](#frame-sizes). |
 | `fit` | `contain` | How images are scaled to the element's size: `contain`, `cover`, `fill`, `none` or `scale-down`, as in CSS [`object-fit`](https://developer.mozilla.org/en-US/docs/Web/CSS/object-fit). |
 | `preload` | off | Boolean: Decodes all frames before playback starts. With `autoplay`, playback begins once the frames are ready. |
@@ -165,6 +167,20 @@ Once the element has a size or a `fit`:
 
 
 
+### Onion skinning
+
+Use `onion-before` or `onion-after` to compare the current frame with its neighbours as you step through an animation.
+
+```HTML
+<frame-seq src="walk/walk[0001-0008].png" onion-before onion-after></frame-seq>
+```
+
+On frame 3 this shows frames 2 and 4 over it at 25% opacity. Set `--frame-seq-onion-opacity` to change the opacity. Only the current frame determines the size and receives input.
+
+The overlays follow the [frame order](#frame-order), regardless of playback direction. They stop at the first and last frames, even when looping.
+
+
+
 ### Buffering
 
 During playback, the next few frames are decoded before they are needed. If the next frame still isn't ready, playback holds on the current frame until the whole buffer is, then carries on without skipping any frames. On a slow connection this gives one longer wait instead of constant stuttering, but it means playback can take longer than `duration`.
@@ -177,7 +193,7 @@ Frames with `loading="lazy"` are switched to `eager` as they enter the buffer, b
 
 ### Properties
 
-All attributes are also expressed as properties (`data-sorting` as the standard `dataset.sorting`). Additional properties are:
+All attributes are also expressed as properties. Use `onionBefore` and `onionAfter` for the onion skinning settings and `dataset.sorting` for `data-sorting`. Additional properties are:
 
 | Property | Type | Read-only | Description |
 |---|---|---|---|
@@ -243,7 +259,7 @@ For an animation with controls, wrap it in a `<frame-seq-player>`. This needs th
 
 This adds play/pause, stop, previous and next frame, a scrubber, a frame counter and a loop toggle.
 
-Add the `advanced` attribute for a second row of controls, intended for animators: first and last frame, reverse, ping-pong and frame rate. It is also a property, `player.advanced`.
+Add the `advanced` attribute for a second row of controls for animators. It includes first and last frame, reverse, ping-pong, [onion skinning](#onion-skinning) and frame rate. It is also a property, `player.advanced`.
 
 ```HTML
 <frame-seq-player advanced> ... </frame-seq-player>
