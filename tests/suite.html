@@ -19,7 +19,7 @@
 
             /* Shows the size of each element. */
             .live > frame-seq { outline: 1px dashed #c33; }
-            /* Elements without a size are inline, and browsers outline those differently. */
+            /* Browsers outline inline elements differently. */
             .live > frame-seq:not([width], [fit]) { display: inline-block; }
             .digits { font: bold 4rem/1.2 system-ui, sans-serif; }
             figure { display: inline-block; margin: 0; text-align: center; font-weight: bold; }
@@ -447,7 +447,7 @@
         </div>
 
         <script>
-            // Show each example's markup. Runs before the elements are defined, because they change their frames' styles.
+            // Show each example's markup. Runs before the elements are defined, as they change it.
             for(const live of document.querySelectorAll('.live'))
             {
                 const lines = live.innerHTML.replace(/ (autoplay|loop|reverse|pingpong|preload|advanced|onion-before|onion-after)=""/g, ' $1').split('\n').filter(line => line.trim());
@@ -457,7 +457,7 @@
                 live.parentElement.append(code);
             }
         </script>
-        <!-- The player's file includes frame-seq too, but loading both checks that they work together. -->
+        <!-- The player includes frame-seq, but this checks that both can be loaded. -->
         <script src="../dist/HTMLFrameSeqElement.js"></script>
         <script src="../dist/HTMLFrameSeqPlayerElement.js"></script>
         <script>
@@ -494,7 +494,7 @@
                 }
             }
 
-            // Load the images again, with a new address so that they don't come from the cache.
+            // Reload the images, bypassing the cache.
             for(const button of document.querySelectorAll('[data-reload]'))
             {
                 button.addEventListener('click', () => {

@@ -24,7 +24,7 @@ const STYLES = `
         gap: 2px;
     }
     [part=advanced] { flex-wrap: wrap; }
-    /* Buttons that stay on the same line when the row wraps. */
+    /* Stays on one line when the row wraps. */
     .group { display: flex; flex: none; gap: 2px; }
     [part=advanced][hidden] { display: none; }
     button {
@@ -84,7 +84,7 @@ const ICONS = {
     play: 'M7 4v16l13-8z',
     pause: 'M6 4h4v16H6zM14 4h4v16h-4z',
     stop: 'M5 5h14v14H5z',
-    // The bar is behind the arrow to step, as in editing software, and in front of it to skip to an end.
+    // The bar is behind the arrow to step, and in front of it to skip to an end.
     prev: 'M13 5v14l-9-7zM16 5h3v14h-3z',
     next: 'M11 5v14l9-7zM5 5h3v14H5z',
     first: 'M5 5h3v14H5zM20 5v14l-10-7z',
@@ -96,20 +96,17 @@ const ICONS = {
 
 /**
  * Adds player controls to the <frame-seq> nested directly inside it.
- *
- * The 'advanced' attribute adds a second row of controls, intended for animators.
- *
- * Only uses the public API of <frame-seq>, which keeps all the playback settings and state.
+ * Only uses its public API, and leaves all playback settings and state to it.
  */
 class HTMLFrameSeqPlayerElement extends HTMLElement
 {
     static observedAttributes = ['advanced'];
 
-    /** The <frame-seq> being controlled, if there is one. */
+    /** The <frame-seq> being controlled. */
     #seq = null;
     /** Removes the listeners on the current <frame-seq>. */
     #unbind = null;
-    /** While the scrubber is dragged during playback: ends the hold. */
+    /** Set while scrubbing has paused playback. Aborting it removes the listeners. */
     #hold = null;
 
     #controls;
@@ -118,11 +115,11 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
     #counter;
     #advancedRow;
     #fpsInput;
-    /** The frame rate last written to the input, so that updates don't overwrite typing. */
+    /** The last fps written to the input, so that updates don't overwrite typing. */
     #shownFps = null;
     /** Toggle buttons, by the <frame-seq> property they control. */
     #toggles = new Map();
-    /** How many frames each onion skinning button shows when turned on: as many as were last shown. */
+    /** The last count used on each side, restored when its button is turned on. */
     #onionCounts = { onionBefore: 1, onionAfter: 1 };
 
 
@@ -159,7 +156,7 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         this.#scrubber.addEventListener('input', () => this.#scrub());
         this.#scrubber.addEventListener('change', () => this.#release());
 
-        // aria-live is off so that playback isn't announced frame by frame.
+        // Stops playback being announced frame by frame.
         this.#counter = document.createElement('output');
         this.#counter.part = 'counter';
         this.#counter.setAttribute('aria-live', 'off');
@@ -296,7 +293,7 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
 
             if(seq)
             {
-                // 'stateChanged' also covers attributes, and 'enterFrame' covers seeking and changes to the frames.
+                // 'stateChanged' covers attributes; 'enterFrame' covers seeking and changes to the frames.
                 const listeners = new AbortController();
                 for(const type of ['stateChanged', 'enterFrame', 'buffering', 'buffered'])
                 {
@@ -330,7 +327,7 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
     #setFps()
     {
         const fps = this.#fpsInput.valueAsNumber;
-        // Show the actual rate again if what was typed can't be used.
+        // Makes #update() replace invalid input.
         this.#shownFps = null;
         if(fps > 0)
         {
@@ -339,7 +336,7 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         this.#update();
     }
 
-    /** Step through the frames, which pauses playback. */
+    /** Pause and move by one frame. */
     #step(offset)
     {
         this.#seq.pause();
@@ -353,17 +350,17 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         }
     }
 
-    /** Seek to the scrubber's position, holding playback until it is let go. */
+    /** Seek to the scrubber's position, pausing playback until it is released. */
     #scrub()
     {
         const seq = this.#seq;
-        // Read before pausing, which updates the scrubber to the current frame.
+        // Read before pausing, which resets the scrubber.
         const frame = this.#scrubber.value;
         if(seq.playing)
         {
             const listeners = new AbortController();
             this.#hold = listeners;
-            // 'change' doesn't fire if the scrubber is let go where it started, so watch the pointer too.
+            // 'change' doesn't fire if the scrubber is released where it started.
             for(const type of ['pointerup', 'pointercancel'])
             {
                 window.addEventListener(type, () => this.#release(), { signal: listeners.signal });
@@ -380,7 +377,7 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         {
             this.#hold.abort();
             this.#hold = null;
-            // Not play(), which would start again if let go at the end.
+            // Not play(), which would start again from the end.
             this.#seq.gotoAndPlay(this.#seq.currentFrame);
         }
     }
@@ -396,7 +393,7 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
             control.disabled = total === 0;
         }
 
-        // The pause caused by scrubbing is temporary, so don't show it.
+        // Don't show the temporary pause while scrubbing.
         const playing = !!seq?.playing || this.#hold !== null;
         this.#label(this.#playButton, playing ? 'pause' : 'play', playing ? 'Pause' : 'Play');
         for(const [property, button] of this.#toggles)
@@ -419,7 +416,7 @@ class HTMLFrameSeqPlayerElement extends HTMLElement
         this.#scrubber.value = String(current);
         this.#scrubber.setAttribute('aria-valuetext', `Frame ${current} of ${total}`);
 
-        // Reserve room for the longest number, so the scrubber doesn't change size during playback.
+        // Stops the scrubber changing size during playback.
         this.#counter.style.minWidth = `${String(total).length * 2 + 3}ch`;
         this.#counter.value = `${current} / ${total}`;
     }
