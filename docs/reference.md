@@ -12,7 +12,7 @@ Boolean attributes are off unless present.
 
 | Attribute | Default | Description |
 |---|---|---|
-| `src` | | A filename pattern containing one number range, up to 10,000 frames. Its images are used instead of any nested elements. If the pattern isn't valid, a warning is logged and the nested elements are used. See [Filename patterns](frames.md#filename-patterns). |
+| `src` | | A [filename pattern](frames.md#filename-patterns) with one number range or a [video URL followed by a frame count](frames.md#video-frames), e.g. `walk.webm[8]`. Both accept 1 to 10,000 frames in place of the nested elements. An invalid pattern logs a warning and uses the nested elements. |
 | `fps` | `15` | Playback speed (frames-per-second). Invalid or non-positive values fall back to the default. |
 | `autoplay` | off | Boolean: Begin playback as soon as element is rendered, unless your script has already played, paused or stopped it. |
 | `reverse` | off | Boolean: Playback is in opposite direction. |

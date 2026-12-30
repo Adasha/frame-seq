@@ -30,6 +30,24 @@ frame-seq::part(frame) { border-radius: 8px; }
 
 
 
+## Video frames
+
+To take eight evenly spaced frames from a short video, append `[8]` to its URL:
+
+```HTML
+<frame-seq src="walk.webm[8]" fps="4" preload autoplay loop></frame-seq>
+```
+
+The count divides the whole clip into equal intervals. Each frame is taken from the middle of its interval. For a two-second clip the example samples at 0.125, 0.375, …, 1.875 seconds. Changing `fps` changes the playback speed without sampling again. There is no audio.
+
+The frames are canvases, styled with `::part(frame)`. They work with seeking, reverse playback and onion skins just like the images from a filename pattern. They are kept in memory for replay. If their combined size would exceed 32 × 1024 × 1024 pixels, they are scaled down proportionally.
+
+Use a finite video that the browser can decode and seek through. For hosted files the server may need to support byte ranges. If the video can't be sampled, the element logs a warning and uses its nested frames.
+
+Sampling starts when the element is connected. With `preload`, the `loaded` event and autoplay wait for all the samples. Otherwise playback buffers until they are ready, unless you set `buffer="0"`, in which case you may see blank frames.
+
+
+
 ## Frame order
 
 `data-sorting` sets the order of the frames:

@@ -527,6 +527,189 @@ describe('<frame-seq>', () => {
         });
     });
 
+    describe('video frames', () => {
+        let videos, draw;
+
+        beforeEach(() => {
+            videos = [];
+            draw = vi.fn();
+            vi.spyOn(HTMLMediaElement.prototype, 'src', 'set').mockImplementation(function(url) {
+                this.setAttribute('src', url);
+                videos.push(this);
+            });
+            vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+            vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: draw });
+        });
+
+        afterEach(() => {
+            document.body.innerHTML = '';
+            vi.restoreAllMocks();
+        });
+
+        function metadata(video, duration = 2, width = 320, height = 180, end = duration)
+        {
+            Object.defineProperties(video, {
+                duration: { value: duration },
+                seekable: { value: { length: 1, start: () => 0, end: () => end } },
+                videoWidth: { value: width },
+                videoHeight: { value: height }
+            });
+            video.dispatchEvent(new Event('loadedmetadata'));
+        }
+
+        const seeked = video => video.dispatchEvent(new Event('seeked'));
+        const canvases = el => [...el.shadowRoot.querySelectorAll('canvas')];
+
+        it('samples the middle of each interval on one paused video, independently of playback fps', async () => {
+            const el = mount('src="walk.webm[4]" preload autoplay fps="10"');
+            expect(el.totalFrames).toBe(4);
+            expect(el.duration).toBe(0.4);
+            expect(el.playing).toBe(false);
+            const [video] = videos;
+            expect(video.getAttribute('src')).toBe('walk.webm');
+            expect(video.paused).toBe(true);
+            metadata(video);
+            const frames = canvases(el);
+            for(const [i, frame] of frames.entries())
+            {
+                expect(el.loaded).toBe(false);
+                expect(draw).toHaveBeenCalledTimes(i);
+                expect(video.currentTime).toBe(0.25 + i / 2);
+                seeked(video);
+                expect(draw).toHaveBeenLastCalledWith(video, 0, 0, 320, 180);
+                expect(frame.part.contains('frame')).toBe(true);
+            }
+            await nextFrame();
+            expect(draw).toHaveBeenCalledTimes(4);
+            expect(el.loaded).toBe(true);
+            expect(el.playing).toBe(true);
+            expect(video.hasAttribute('src')).toBe(false);
+            el.fps = 24;
+            expect(videos).toHaveLength(1);
+        });
+
+        it('uses the normal frame order, seeking and onion skins', async () => {
+            const el = mount('src="clip.mp4[3]" data-sorting="reverse" onion-before');
+            metadata(videos[0]);
+            for(let i = 0; i < 3; i++)
+            {
+                seeked(videos[0]);
+            }
+            el.gotoAndPause(2);
+            await nextFrame();
+            const [last, middle, first] = canvases(el);
+            expect(first.getAttribute('data-frame-seq-onion')).toBe('-1');
+            expect(middle.style.display).toBe('');
+            expect(last.style.display).toBe('none');
+            el.removeAttribute('src');
+            expect(canvases(el)).toHaveLength(0);
+            expect(el.totalFrames).toBe(5);
+        });
+
+        it('gives the first frame a full interval after buffering, even in reverse', () => {
+            vi.useFakeTimers();
+            const el = mount('src="clip.webm[2]" fps="10" autoplay reverse');
+            vi.advanceTimersByTime(500);
+            expect(el.buffering).toBe(true);
+            expect(el.currentFrame).toBe(2);
+            metadata(videos[0]);
+            seeked(videos[0]);
+            seeked(videos[0]);
+            vi.advanceTimersByTime(32);
+            expect(el.buffering).toBe(false);
+            expect(el.currentFrame).toBe(2);
+            vi.advanceTimersByTime(100);
+            expect(el.currentFrame).toBe(1);
+            expect(el.playing).toBe(true);
+        });
+
+        it('keeps to time with buffering disabled', () => {
+            vi.useFakeTimers();
+            const el = mount('src="clip.webm[3]" fps="10" autoplay buffer="0"');
+            vi.advanceTimersByTime(120);
+            expect(el.buffering).toBe(false);
+            expect(el.currentFrame).toBe(2);
+        });
+
+        it('ignores obsolete seeks and preloads only the replacement source', async () => {
+            const el = mount('src="first.webm[3]" preload');
+            const loaded = vi.fn();
+            el.addEventListener('loaded', loaded);
+            const [old] = videos;
+            metadata(old);
+            el.src = 'second.webm[1]';
+            expect(old.hasAttribute('src')).toBe(false);
+            seeked(old);
+            expect(draw).not.toHaveBeenCalled();
+            await nextFrame();
+            expect(el.loaded).toBe(false);
+            metadata(videos[1]);
+            seeked(videos[1]);
+            await nextFrame();
+            expect(loaded).toHaveBeenCalledTimes(1);
+            expect(el.totalFrames).toBe(1);
+            el.src = 'walk[1-2].png';
+            await nextFrame();
+            expect(el.loaded).toBe(true);
+            expect(canvases(el)).toHaveLength(0);
+            expect(el.shadowRoot.querySelectorAll('img')).toHaveLength(2);
+        });
+
+        it('releases the decoder while disconnected and resumes at the next sample', async () => {
+            const el = mount('src="walk.webm[2]" preload');
+            metadata(videos[0]);
+            seeked(videos[0]);
+            el.remove();
+            expect(videos[0].hasAttribute('src')).toBe(false);
+            seeked(videos[0]);
+            document.body.append(el);
+            metadata(videos[1]);
+            expect(videos[1].currentTime).toBe(1.5);
+            seeked(videos[1]);
+            await nextFrame();
+            expect(draw).toHaveBeenCalledTimes(2);
+            expect(el.loaded).toBe(true);
+        });
+
+        it.each(['broken', 'live', 'audio', 'unseekable', 'no canvas'])('falls back to nested frames for %s', async reason => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const el = mount('src="file.webm[3]" preload', 2);
+            const [video] = videos;
+            if(reason === 'broken') video.dispatchEvent(new Event('error'));
+            if(reason === 'live') metadata(video, Infinity);
+            if(reason === 'audio') metadata(video, 1, 0, 0);
+            if(reason === 'unseekable') metadata(video, 2, 320, 180, 0);
+            if(reason === 'no canvas')
+            {
+                HTMLCanvasElement.prototype.getContext.mockReturnValue(null);
+                metadata(video);
+                seeked(video);
+            }
+            await nextFrame();
+            expect(warn).toHaveBeenCalled();
+            expect(el.totalFrames).toBe(2);
+            expect(el.loaded).toBe(true);
+            expect(video.hasAttribute('src')).toBe(false);
+            expect(canvases(el)).toHaveLength(0);
+        });
+
+        it('limits the combined canvas size for large videos', () => {
+            const el = mount('src="clip.mp4[128]"');
+            metadata(videos[0], 4, 3840, 2160);
+            seeked(videos[0]);
+            const [frame] = canvases(el);
+            expect(frame.width * frame.height * 128).toBeLessThanOrEqual(32 * 1024 * 1024);
+            expect(frame.width / frame.height).toBeCloseTo(16 / 9, 2);
+        });
+
+        it.each(['movie[0]', 'movie[10001]', 'movie[1.5]'])('rejects invalid counts in %s', src => {
+            vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const el = mount('src="' + src + '"');
+            expect(el.totalFrames).toBe(5);
+            expect(videos).toHaveLength(0);
+        });
+    });
+
     describe('src', () => {
         function mountSrc(src, attrs = '', children = '')
         {

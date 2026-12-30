@@ -100,6 +100,82 @@
     const step = Number(last) < start ? -1 : 1;
     return Array.from({ length: count }, (_, i) => before + String(start + i * step).padStart(digits, "0") + after);
   }
+  var MAX_VIDEO_PIXELS = 32 * 1024 * 1024;
+  function createVideoSource(url, count, fail) {
+    const frames = Array.from({ length: count }, () => document.createElement("canvas"));
+    let video = null;
+    let index = 0;
+    let resolve;
+    const ready = new Promise((done) => {
+      resolve = done;
+    });
+    function disconnect() {
+      if (video) {
+        video.onloadedmetadata = video.onseeked = video.onerror = null;
+        video.removeAttribute("src");
+        video.load();
+        video = null;
+      }
+    }
+    function finish() {
+      disconnect();
+      index = count;
+      resolve();
+    }
+    function seek() {
+      const time = (index + 0.5) * video.duration / count;
+      const ranges = video.seekable;
+      for (let i = 0; i < ranges.length; i++) {
+        if (time >= ranges.start(i) && time <= ranges.end(i)) {
+          video.currentTime = time;
+          return;
+        }
+      }
+      fail();
+    }
+    function connect() {
+      if (video || index === count) {
+        return;
+      }
+      video = document.createElement("video");
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      video.onerror = fail;
+      video.onloadedmetadata = () => {
+        const { duration, videoWidth: width, videoHeight: height } = video;
+        if (!Number.isFinite(duration) || duration <= 0 || !width || !height) {
+          fail();
+          return;
+        }
+        const scale = Math.min(1, Math.sqrt(MAX_VIDEO_PIXELS / (count * width * height)));
+        for (let i = index; i < count; i++) {
+          frames[i].width = Math.max(1, Math.floor(width * scale));
+          frames[i].height = Math.max(1, Math.floor(height * scale));
+        }
+        seek();
+      };
+      video.onseeked = () => {
+        const frame = frames[index];
+        try {
+          frame.getContext("2d").drawImage(video, 0, 0, frame.width, frame.height);
+        } catch {
+          fail();
+          return;
+        }
+        index++;
+        if (index === count) {
+          finish();
+        } else {
+          seek();
+        }
+      };
+      video.src = url;
+    }
+    return { frames, ready, connect, disconnect, finish, get pending() {
+      return index < count;
+    } };
+  }
   function getFrameFilename(frame) {
     const img = frame instanceof HTMLImageElement ? frame : frame.querySelector("img");
     const src = img?.getAttribute("src")?.trim() ?? "";
@@ -154,8 +230,9 @@
     // Cached filename sort, and the entries it was made from.
     #sortedFrames = [];
     #sortedFrom = [];
-    // Images created from the 'src' pattern, or null to use the child elements.
+    // Images or canvases created from 'src', or null to use the child elements.
     #srcFrames = null;
+    #video = null;
     constructor() {
       super();
       const shadow = this.attachShadow({ mode: "open" });
@@ -232,8 +309,8 @@
       return steps / this.fps;
     }
     /**
-     * The pattern for a numbered image sequence, e.g. `walk[0001-0008].png`.
-     * While it is valid, its images are used instead of the child elements.
+     * A numbered image sequence (`walk[0001-0008].png`) or a video (`walk.webm[8]`).
+     * While it is valid, its frames are used instead of the child elements.
      * @type {string | null}
      */
     get src() {
@@ -430,6 +507,7 @@
     }
     // LIFECYCLE
     connectedCallback() {
+      this.#video?.connect();
       if (this.#initialised) {
         if (this.playing) {
           this.#startPlayback();
@@ -456,6 +534,7 @@
       this.#render();
     }
     disconnectedCallback() {
+      this.#video?.disconnect();
       this.#stopPlayback();
       this.#cancelRender();
       this.#clearOnionFrames();
@@ -590,25 +669,43 @@
       this.#boxStyles.replaceSync(before || after ? ONION_STYLES + getOnionFadeStyles(before, after) + box : box);
     }
     /**
-     * Replace the generated images with those for a new 'src' pattern.
+     * Replace the generated frames with those for a new 'src' pattern.
      * @param {string | null} src
      */
     #applySrc(src) {
       const urls = src ? expandSrc(src) : null;
-      if (src && !urls) {
-        console.warn(`frame-seq: src "${src}" needs one number range of up to ${MAX_SRC_FRAMES} frames, e.g. "walk[0001-0008].png". Using child elements.`);
+      const [, url, samples] = src?.match(/^(.+)\[(\d+)\]$/) ?? [];
+      const count = Number(samples);
+      this.#video?.finish();
+      this.#video = null;
+      if (!urls && count > 0 && count <= MAX_SRC_FRAMES) {
+        this.#video = createVideoSource(url, count, () => {
+          console.warn(`frame-seq: could not sample video "${url}". Using child elements.`);
+          this.#applySrc(null);
+          this.#emitStateChanged();
+        });
+      } else if (src && !urls) {
+        console.warn(`frame-seq: src "${src}" needs an image range or video count of up to ${MAX_SRC_FRAMES} frames, e.g. "walk[0001-0008].png" or "walk.webm[8]". Using child elements.`);
       }
-      this.#srcFrames?.forEach((img) => img.remove());
-      this.#srcFrames = urls?.map((url) => {
+      this.#srcFrames?.forEach((frame) => frame.remove());
+      this.#bufferedImages.clear();
+      this.#sortedFrom = [];
+      this.#sortedFrames = [];
+      this.#srcFrames = this.#video?.frames ?? urls?.map((url2) => {
         const img = document.createElement("img");
         img.alt = "";
-        img.part = "frame";
-        img.style.display = "none";
-        img.src = url;
+        img.src = url2;
         return img;
       }) ?? null;
-      this.#slot.style.display = urls ? "none" : "";
+      this.#srcFrames?.forEach((frame) => {
+        frame.part = "frame";
+        frame.style.display = "none";
+      });
+      this.#slot.style.display = this.#srcFrames ? "none" : "";
       this.shadowRoot.append(...this.#srcFrames ?? []);
+      if (this.isConnected) {
+        this.#video?.connect();
+      }
       if (this.#loaded) {
         this.#loaded = false;
         this.#preloading = null;
@@ -625,7 +722,7 @@
       this.#render();
     }
     /**
-     * Decode every image, resolving once all have finished or failed.
+     * Decode every frame, resolving once all have finished or failed.
      * @returns {Promise<void>}
      */
     #preloadFrames() {
@@ -633,7 +730,7 @@
         let srcFrames;
         do {
           srcFrames = this.#srcFrames;
-          await Promise.all(this.#frames.flatMap(getFrameImages).map(decodeImage));
+          await (this.#video?.ready ?? Promise.all(this.#frames.flatMap(getFrameImages).map(decodeImage)));
         } while (srcFrames !== this.#srcFrames);
         this.#loaded = true;
         this.dispatchEvent(new Event("loaded"));
@@ -660,6 +757,9 @@
     }
     /** Start decoding any upcoming images that are not already in the buffer. */
     #fillBuffer() {
+      if (this.#video) {
+        return;
+      }
       const images = new Set(this.#getUpcomingImages(this.buffer));
       for (const img of images) {
         if (!this.#bufferedImages.has(img)) {
@@ -674,6 +774,9 @@
      * @returns {boolean}
      */
     #needsToWait() {
+      if (this.#video) {
+        return this.buffer > 0 && this.#video.pending;
+      }
       this.#fillBuffer();
       const count = this.#buffering ? this.buffer : Math.min(1, this.buffer);
       return !this.#getUpcomingImages(count).every(isImageReady);
@@ -708,6 +811,9 @@
       while (this.#elapsed >= interval && this.#playbackRequest !== null) {
         if (this.#needsToWait() !== this.#buffering) {
           this.#buffering = !this.#buffering;
+          if (!this.#buffering && this.#video) {
+            this.#elapsed = 0;
+          }
           this.#emit(this.#buffering ? PlaybackEvent.BUFFERING : PlaybackEvent.BUFFERED);
           continue;
         }

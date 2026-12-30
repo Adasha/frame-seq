@@ -66,6 +66,16 @@
                     <frame-seq src="walk/walk[0008-0001].png" fps="12" width="160" height="160" autoplay loop></frame-seq>
                 </div>
             </section>
+            <section id="video">
+                <h3>Video frames</h3>
+                <p>Choose a short clip. The example adds <code>[8]</code> to its URL. Step through the eight samples and check that changing the speed keeps the same frames.</p>
+                <p><input type="file" accept="video/*" aria-label="Choose a video"></p>
+                <div class="live">
+                    <frame-seq-player advanced>
+                        <frame-seq fps="4" width="240" height="160" preload></frame-seq>
+                    </frame-seq-player>
+                </div>
+            </section>
             <section id="html">
                 <h3>Any HTML</h3>
                 <p>Counts 1, 2, 3 and repeats. Adding a frame extends the count and removing one shortens it, without stopping.</p>
@@ -520,6 +530,17 @@
                     }
                 });
             }
+
+            let clip;
+            document.querySelector('#video input').addEventListener('change', event => {
+                const seq = document.querySelector('#video frame-seq');
+                seq.stop();
+                if(clip) URL.revokeObjectURL(clip);
+                const [file] = event.target.files;
+                clip = file && URL.createObjectURL(file);
+                if(clip) seq.src = clip + '[8]';
+                else seq.removeAttribute('src');
+            });
 
             const digits = document.querySelector('#html frame-seq');
             document.getElementById('add-frame').addEventListener('click', () => {
