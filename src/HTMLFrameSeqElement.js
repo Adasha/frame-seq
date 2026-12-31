@@ -186,6 +186,34 @@ function parseDimension(value)
 // Stops a mistyped range from freezing the page.
 const MAX_SRC_FRAMES = 10000;
 
+// The lowest value of each attribute that goes with 'src'. All are whole numbers.
+const SRC_NUMBERS = {
+    'frame-end': 1,
+    'frame-start': 1,
+    'frame-step': 1,
+    'sheet-columns': 1,
+    'sheet-gap': 0,
+    'sheet-margin': 0,
+    'sheet-rows': 1
+};
+
+/**
+ * Split the shorthand for a sprite sheet, e.g. `walk.png[4x2]` or `walk.png[4x2, 5-8]`,
+ * from the end of a `src`. A lone number, as in `[8]`, is kept free for video frames.
+ * @param {string} src
+ * @returns {{ pattern: string, columns?: number, rows?: number, start?: number, end?: number }}
+ */
+function parseSrc(src)
+{
+    const match = src.match(/^(.+)\[\s*(\d+)\s*x\s*(\d+)\s*(?:,\s*(\d+)\s*-\s*(\d+)\s*)?\]\s*$/i);
+    if(!match)
+    {
+        return { pattern: src };
+    }
+    const [columns, rows, start, end] = match.slice(2).map(number => number && Number(number));
+    return { pattern: match[1], columns, rows, start, end };
+}
+
 /**
  * Expand a pattern such as `walk[0001-0008].png` into one URL per frame.
  * Ranges may be zero-padded and may count down.
@@ -216,14 +244,91 @@ function expandSrc(pattern)
 }
 
 /**
+ * Choose every nth frame of a range, which may count down.
+ * @param {number} total How many frames there are.
+ * @param {number} start Starting at 1. Limited to the frames there are, as is the end.
+ * @param {number} end
+ * @param {number} step
+ * @returns {number[]} Indices, starting at 0.
+ */
+function selectFrames(total, start, end, step)
+{
+    const [first, last] = [start, end].map(frame => Math.min(Math.max(1, frame), total));
+    const distance = last - first;
+    return Array.from({ length: Math.floor(Math.abs(distance) / step) + 1 }, (_, i) =>
+        first - 1 + i * step * (distance < 0 ? -1 : 1));
+}
+
+/**
+ * How a sprite sheet is divided. Sizes are in image pixels.
+ * @typedef {{ columns: number, rows: number, gap: number, margin: number }} SheetGrid
+ */
+
+/**
+ * The canvases that show a cell of a sprite sheet, with where to find it.
+ * @type {WeakMap<Element, { sheet: HTMLImageElement, grid: SheetGrid, index: number }>}
+ */
+const sheetCells = new WeakMap();
+
+/**
+ * The size of a sheet's cells, which aren't whole pixels if the grid doesn't fit.
+ * @param {HTMLImageElement} sheet
+ * @param {SheetGrid} grid
+ * @returns {{ width: number, height: number }}
+ */
+function getCellSize(sheet, { columns, rows, gap, margin })
+{
+    return {
+        width: (sheet.naturalWidth - margin * 2 - gap * (columns - 1)) / columns,
+        height: (sheet.naturalHeight - margin * 2 - gap * (rows - 1)) / rows
+    };
+}
+
+/**
+ * Draw a canvas's cell, unless it is already drawn or its sheet hasn't loaded.
+ * @param {HTMLCanvasElement} canvas
+ */
+function drawCell(canvas)
+{
+    const { sheet, grid, index } = sheetCells.get(canvas);
+    if(canvas.width || !sheet.complete || !sheet.naturalWidth)
+    {
+        return;
+    }
+    const size = getCellSize(sheet, grid);
+    const width = Math.floor(size.width);
+    const height = Math.floor(size.height);
+    if(width < 1 || height < 1)
+    {
+        return;
+    }
+    const x = grid.margin + (index % grid.columns) * (width + grid.gap);
+    const y = grid.margin + Math.floor(index / grid.columns) * (height + grid.gap);
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext('2d').drawImage(sheet, x, y, width, height, 0, 0, width, height);
+}
+
+/**
+ * Empty a canvas and free its memory.
+ * @param {HTMLCanvasElement} canvas
+ */
+function clearCell(canvas)
+{
+    if(canvas.width)
+    {
+        canvas.width = canvas.height = 0;
+    }
+}
+
+/**
  * The filename of a frame's first image, for sorting.
- * @param {Element} frame An image, or an element containing one.
+ * @param {Element} frame An image, an element containing one, or a cell of a sheet.
  * @returns {string} Empty if there is none.
  */
 function getFrameFilename(frame)
 {
-    const img = frame instanceof HTMLImageElement ? frame : frame.querySelector('img');
-    const src = img?.getAttribute('src')?.trim() ?? '';
+    const src = getFrameImages(frame)[0]?.getAttribute('src')?.trim() ?? '';
     return /^(data|blob):/i.test(src) ? '' : src.split(/[?#]/)[0].split('/').pop();
 }
 
@@ -236,6 +341,11 @@ function getFrameFilename(frame)
  */
 function getFrameImages(frame)
 {
+    const cell = sheetCells.get(frame);
+    if(cell)
+    {
+        return [cell.sheet];
+    }
     return frame instanceof HTMLImageElement ? [frame] : [...frame.querySelectorAll('img')];
 }
 
@@ -280,7 +390,7 @@ function isImageReady(img)
 
 /**
  * Flipbook-style playback of its child elements, one per frame, or of a numbered
- * image sequence given by the `src` attribute.
+ * image sequence or sprite sheet given by the `src` attribute.
  *
  * @author Adam Shailer <adasha76@outlook.com>
  * @extends HTMLElement
@@ -297,7 +407,7 @@ function isImageReady(img)
  */
 class HTMLFrameSeqElement extends HTMLElement
 {
-    static observedAttributes = ['autoplay', 'buffer', 'data-sorting', 'firstframe', 'fit', 'fps', 'height', 'loop', 'onion-after', 'onion-background', 'onion-before', 'onion-loop', 'pingpong', 'preload', 'reverse', 'src', 'width'];
+    static observedAttributes = ['autoplay', 'buffer', 'data-sorting', 'firstframe', 'fit', 'fps', 'height', 'loop', 'onion-after', 'onion-background', 'onion-before', 'onion-loop', 'pingpong', 'preload', 'reverse', 'src', 'width', ...Object.keys(SRC_NUMBERS)];
 
     #slot;
     // Containers for blended overlays, each with a slot for nested frames.
@@ -335,8 +445,12 @@ class HTMLFrameSeqElement extends HTMLElement
     // Cached filename sort, and the entries it was made from.
     #sortedFrames = [];
     #sortedFrom = [];
-    // Images created from the 'src' pattern, or null to use the child elements.
+    // Images or canvases created from 'src', or null to use the child elements.
     #srcFrames = null;
+    // The settings they were made from, or null without a 'src'.
+    #srcKey = null;
+    // The sprite sheets in use, by URL.
+    #sheets = new Map();
 
 
 
@@ -456,8 +570,9 @@ class HTMLFrameSeqElement extends HTMLElement
     }
 
     /**
-     * The pattern for a numbered image sequence, e.g. `walk[0001-0008].png`.
-     * While it is valid, its images are used instead of the child elements.
+     * The pattern for a numbered image sequence, e.g. `walk[0001-0008].png`, or the URL of a
+     * sprite sheet, with its grid in `sheetColumns` and `sheetRows` or as in `walk.png[4x2]`.
+     * While it is valid, its frames are used instead of the child elements.
      * @type {string | null}
      */
     get src()
@@ -468,6 +583,112 @@ class HTMLFrameSeqElement extends HTMLElement
     set src(value)
     {
         this.setAttribute('src', value);
+    }
+
+    /**
+     * The number of columns in a sprite sheet. Setting this or `sheetRows` makes `src` a sheet.
+     * @type {number}
+     */
+    get sheetColumns()
+    {
+        return this.#getSrcSettings().columns;
+    }
+
+    set sheetColumns(value)
+    {
+        this.setAttribute('sheet-columns', value);
+    }
+
+    /**
+     * The number of rows in a sprite sheet.
+     * @type {number}
+     */
+    get sheetRows()
+    {
+        return this.#getSrcSettings().rows;
+    }
+
+    set sheetRows(value)
+    {
+        this.setAttribute('sheet-rows', value);
+    }
+
+    /**
+     * The space between the cells of a sprite sheet, in image pixels.
+     * @type {number}
+     */
+    get sheetGap()
+    {
+        return this.#getSrcSettings().gap;
+    }
+
+    set sheetGap(value)
+    {
+        this.setAttribute('sheet-gap', value);
+    }
+
+    /**
+     * The space around the edge of a sprite sheet, in image pixels.
+     * @type {number}
+     */
+    get sheetMargin()
+    {
+        return this.#getSrcSettings().margin;
+    }
+
+    set sheetMargin(value)
+    {
+        this.setAttribute('sheet-margin', value);
+    }
+
+    /**
+     * The first frame of `src` to use, starting at 1. Frames are then renumbered from 1.
+     * @type {number}
+     */
+    get frameStart()
+    {
+        return this.#getSrcSettings().start;
+    }
+
+    set frameStart(value)
+    {
+        this.setAttribute('frame-start', value);
+    }
+
+    /**
+     * The last frame of `src` to use, or null for all of them. If it is before `frameStart`,
+     * the frames count down.
+     * @type {number | null}
+     */
+    get frameEnd()
+    {
+        return this.#getSrcSettings().end;
+    }
+
+    set frameEnd(value)
+    {
+        if(value === null)
+        {
+            this.removeAttribute('frame-end');
+        }
+        else
+        {
+            this.setAttribute('frame-end', value);
+        }
+    }
+
+    /**
+     * Use every nth frame of `src`.
+     * @type {number}
+     */
+    get frameStep()
+    {
+        return this.#getSrcSettings().step;
+    }
+
+    set frameStep(value)
+    {
+        this.setAttribute('frame-step', value);
     }
 
     get autoplay()
@@ -882,9 +1103,17 @@ class HTMLFrameSeqElement extends HTMLElement
             }
             this.#applySize();
         }
-        else if(name === 'src' && newValue !== oldValue)
+        else if(name === 'src')
         {
-            this.#applySrc(newValue);
+            this.#applySrc();
+        }
+        else if(Object.hasOwn(SRC_NUMBERS, name))
+        {
+            if(newValue !== null && this.#getSrcNumber(name) === null)
+            {
+                console.warn(`frame-seq: invalid ${name} "${newValue}". Use a whole number, at least ${SRC_NUMBERS[name]}.`);
+            }
+            this.#applySrc();
         }
 
         if(this.isConnected && (name === 'onion-loop' || (this.onionLoop && (name === 'loop' || name === 'pingpong'))))
@@ -1024,27 +1253,54 @@ class HTMLFrameSeqElement extends HTMLElement
     }
 
     /**
-     * Replace the generated images with those for a new 'src' pattern.
-     * @param {string | null} src
+     * @param {string} name A key of SRC_NUMBERS.
+     * @returns {number | null} Null if missing or invalid.
      */
-    #applySrc(src)
+    #getSrcNumber(name)
     {
-        const urls = src ? expandSrc(src) : null;
-        if(src && !urls)
-        {
-            console.warn(`frame-seq: src "${src}" needs one number range of up to ${MAX_SRC_FRAMES} frames, e.g. "walk[0001-0008].png". Using child elements.`);
-        }
+        const value = this.getAttribute(name)?.trim() ?? '';
+        return /^\d+$/.test(value) && Number(value) >= SRC_NUMBERS[name] ? Number(value) : null;
+    }
 
-        this.#srcFrames?.forEach(img => img.remove());
-        this.#srcFrames = urls?.map(url => {
-            const img = document.createElement('img');
-            img.alt = '';
-            img.part = 'frame';
-            img.style.display = 'none';
-            img.src = url;
-            return img;
-        }) ?? null;
-        this.#slot.style.display = urls ? 'none' : '';
+    /** What 'src' and the attributes that go with it describe. Attributes override the shorthand. */
+    #getSrcSettings()
+    {
+        const shorthand = parseSrc(this.src ?? '');
+        const columns = this.#getSrcNumber('sheet-columns') ?? shorthand.columns;
+        const rows = this.#getSrcNumber('sheet-rows') ?? shorthand.rows;
+        return {
+            pattern: shorthand.pattern,
+            isSheet: (columns ?? rows) !== undefined,
+            columns: columns ?? 1,
+            rows: rows ?? 1,
+            gap: this.#getSrcNumber('sheet-gap') ?? 0,
+            margin: this.#getSrcNumber('sheet-margin') ?? 0,
+            start: this.#getSrcNumber('frame-start') ?? shorthand.start ?? 1,
+            end: this.#getSrcNumber('frame-end') ?? shorthand.end ?? null,
+            step: this.#getSrcNumber('frame-step') ?? 1
+        };
+    }
+
+    /** Replace the generated frames if 'src', or an attribute that goes with it, has changed. */
+    #applySrc()
+    {
+        const settings = this.#getSrcSettings();
+        const key = this.src ? JSON.stringify(settings) : null;
+        if(key === this.#srcKey)
+        {
+            return;
+        }
+        this.#srcKey = key;
+
+        this.#srcFrames?.forEach(frame => frame.remove());
+        const oldSheets = this.#sheets;
+        this.#sheets = new Map();
+        this.#srcFrames = key && this.#createSrcFrames(settings, oldSheets);
+        this.#srcFrames?.forEach(frame => {
+            frame.part = 'frame';
+            frame.style.display = 'none';
+        });
+        this.#slot.style.display = this.#srcFrames ? 'none' : '';
         // Below the overlays, even if the page positions its frames.
         this.#slot.after(...this.#srcFrames ?? []);
 
@@ -1060,6 +1316,124 @@ class HTMLFrameSeqElement extends HTMLElement
         if(this.#initialised)
         {
             this.#onFramesChanged();
+        }
+    }
+
+    /**
+     * @param {object} settings From #getSrcSettings().
+     * @param {Map<string, HTMLImageElement>} oldSheets Reused if only the grid has changed.
+     * @returns {(HTMLImageElement | HTMLCanvasElement)[] | null} Null if they aren't usable.
+     */
+    #createSrcFrames({ pattern, isSheet, start, end, step, ...grid }, oldSheets)
+    {
+        const hasRange = /\[\d+-\d+\]/.test(pattern);
+        const urls = isSheet && !hasRange ? [pattern] : expandSrc(pattern);
+        const cells = isSheet ? grid.columns * grid.rows : 1;
+        const total = (urls?.length ?? 0) * cells;
+        if(!total || total > MAX_SRC_FRAMES)
+        {
+            this.#warnAboutSrc(`src "${this.src}" needs one number range, e.g. "walk[0001-0008].png", or the grid of a sprite sheet, e.g. sheet-columns="4" sheet-rows="2", with up to ${MAX_SRC_FRAMES} frames. Using child elements.`);
+            return null;
+        }
+        if([start, end ?? total].some(frame => frame < 1 || frame > total))
+        {
+            this.#warnAboutSrc(`the first or last frame to use is out of range, as src "${this.src}" has ${total} frames. Closest value used.`);
+        }
+
+        return selectFrames(total, start, end ?? total, step).map(i => {
+            const url = urls[Math.floor(i / cells)];
+            if(!isSheet)
+            {
+                const img = document.createElement('img');
+                img.alt = '';
+                img.src = url;
+                return img;
+            }
+            if(!this.#sheets.has(url))
+            {
+                let sheet = oldSheets.get(url);
+                const isBroken = sheet?.complete && !sheet.naturalWidth;
+                if(!sheet || isBroken)
+                {
+                    sheet = new Image();
+                    sheet.src = url;
+                }
+                this.#sheets.set(url, sheet);
+                this.#watchSheet(url, sheet, grid);
+            }
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 0;
+            sheetCells.set(canvas, { sheet: this.#sheets.get(url), grid, index: i % cells });
+            return canvas;
+        });
+    }
+
+    /**
+     * Log a warning, unless 'src' or an attribute that goes with it changes first. Scripts can
+     * only set them one at a time.
+     * @param {string} message
+     */
+    async #warnAboutSrc(message)
+    {
+        const key = this.#srcKey;
+        await null;
+        if(key === this.#srcKey)
+        {
+            console.warn(`frame-seq: ${message}`);
+        }
+    }
+
+    /**
+     * Show a sheet's frames once it has loaded, and warn if anything is wrong with it.
+     * @param {string} url
+     * @param {HTMLImageElement} sheet
+     * @param {SheetGrid} grid
+     */
+    async #watchSheet(url, sheet, grid)
+    {
+        const key = this.#srcKey;
+        if(!sheet.complete)
+        {
+            await new Promise(resolve => {
+                sheet.addEventListener('load', resolve, { once: true });
+                sheet.addEventListener('error', resolve, { once: true });
+            });
+        }
+        await decodeImage(sheet);
+        if(key !== this.#srcKey)
+        {
+            return;
+        }
+        if(!sheet.naturalWidth)
+        {
+            console.warn(`frame-seq: could not load the sprite sheet "${url}".`);
+            return;
+        }
+        const { width, height } = getCellSize(sheet, grid);
+        if(width < 1 || height < 1 || !Number.isInteger(width) || !Number.isInteger(height))
+        {
+            console.warn(`frame-seq: the ${sheet.naturalWidth} by ${sheet.naturalHeight} sprite sheet "${url}" doesn't divide evenly into ${grid.columns} columns and ${grid.rows} rows with a gap of ${grid.gap} and a margin of ${grid.margin}.`);
+        }
+        this.#drawCells();
+    }
+
+    /** Draw the frames that are showing, and free the memory of the others. */
+    #drawCells()
+    {
+        if(!this.#sheets.size)
+        {
+            return;
+        }
+        for(const frame of this.#srcFrames)
+        {
+            if(frame.style.display === 'none')
+            {
+                clearCell(frame);
+            }
+            else
+            {
+                drawCell(frame);
+            }
         }
     }
 
@@ -1091,7 +1465,7 @@ class HTMLFrameSeqElement extends HTMLElement
             do
             {
                 srcFrames = this.#srcFrames;
-                await Promise.all(this.#frames.flatMap(getFrameImages).map(decodeImage));
+                await Promise.all([...new Set(this.#frames.flatMap(getFrameImages))].map(decodeImage));
             }
             while(srcFrames !== this.#srcFrames); // 'src' changed meanwhile.
             this.#loaded = true;
@@ -1324,7 +1698,7 @@ class HTMLFrameSeqElement extends HTMLElement
         frame.toggleAttribute('inert', true);
         if(this.#srcFrames)
         {
-            // Pages can only style these images through their parts.
+            // Pages can only style these frames through their parts.
             frame.part.add(offset < 0 ? 'onion-before' : 'onion-after');
         }
     }
@@ -1446,6 +1820,7 @@ class HTMLFrameSeqElement extends HTMLElement
             }
             frame.style.display = visible ? '' : 'none';
         });
+        this.#drawCells();
         this.#groupOnionFrames(sides);
     }
 }

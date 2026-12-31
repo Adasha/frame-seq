@@ -12,7 +12,11 @@ Boolean attributes are off unless present.
 
 | Attribute | Default | Description |
 |---|---|---|
-| `src` | | A filename pattern containing one number range, up to 10,000 frames. Its images are used instead of any nested elements. If the pattern isn't valid, a warning is logged and the nested elements are used. See [Filename patterns](frames.md#filename-patterns). |
+| `src` | | A filename pattern containing one number range, or the URL of a sprite sheet, up to 10,000 frames. Its images are used instead of any nested elements. If it isn't valid, a warning is logged and the nested elements are used. See [Filename patterns](frames.md#filename-patterns) and [Sprite sheets](frames.md#sprite-sheets). |
+| `sheet-columns`, `sheet-rows` | `1` | The grid of a sprite sheet. Setting either one makes `src` a sheet. |
+| `sheet-gap`, `sheet-margin` | `0` | The space between the cells of a sprite sheet and around its edge, in image pixels. |
+| `frame-start`, `frame-end` | first, last | The first and last frames of `src` to use, starting from 1. See [Choosing frames](frames.md#choosing-frames). |
+| `frame-step` | `1` | Use every nth frame of `src`. |
 | `fps` | `15` | Playback speed (frames-per-second). Invalid or non-positive values fall back to the default. |
 | `autoplay` | off | Boolean: Begin playback as soon as element is rendered, unless your script has already played, paused or stopped it. |
 | `reverse` | off | Boolean: Playback is in opposite direction. |
@@ -31,7 +35,7 @@ Boolean attributes are off unless present.
 
 ## Properties
 
-All attributes are also expressed as properties. Use `onionBefore`, `onionAfter`, `onionLoop` and `onionBackground` for the onion skinning settings and `dataset.sorting` for `data-sorting`. Additional properties are:
+All attributes are also expressed as properties. Those with a hyphen are in camel case, such as `onionBefore` and `sheetColumns`. Use `dataset.sorting` for `data-sorting`. Additional properties are:
 
 | Property | Type | Read-only | Description |
 |---|---|---|---|

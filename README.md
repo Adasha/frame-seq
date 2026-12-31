@@ -9,7 +9,7 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 
 ## Features
 
-* plays any nested elements in sequence, or a numbered image sequence from a [filename pattern](docs/frames.md#filename-patterns)
+* plays any nested elements in sequence, a numbered image sequence from a [filename pattern](docs/frames.md#filename-patterns), or the cells of a [sprite sheet](docs/frames.md#sprite-sheets)
 * direction, looping, ping-pong and frame rate
 * [buffering](docs/frames.md#buffering) and preloading
 * [fits frames](docs/frames.md#frame-sizes) of different sizes to one size
@@ -18,7 +18,7 @@ This component provides a drop-in HTML element that doesn't require building. Fo
 * methods and events for controlling it from your own scripts
 * optional [player controls](docs/player.md), with an advanced mode for animators
 
-[Planned](https://github.com/Adasha/frame-seq/milestone/2): sprite sheets ([#16](https://github.com/Adasha/frame-seq/issues/16)) and video frames ([#17](https://github.com/Adasha/frame-seq/issues/17)).
+[Planned](https://github.com/Adasha/frame-seq/milestone/2): video frames ([#17](https://github.com/Adasha/frame-seq/issues/17)).
 
 
 
@@ -118,7 +118,7 @@ if(matchMedia('(prefers-reduced-motion: reduce)').matches)
 
 ## Documentation
 
-- [Frames](docs/frames.md) - nested frames, filename patterns, order, sizes and buffering
+- [Frames](docs/frames.md) - nested frames, filename patterns, sprite sheets, order, sizes and buffering
 - [Onion skinning](docs/onion-skinning.md) - comparing adjacent frames, and styling the overlays
 - [Player controls](docs/player.md) - the basic and advanced controls, and styling them
 - [Reference](docs/reference.md) - every attribute, property, method and event

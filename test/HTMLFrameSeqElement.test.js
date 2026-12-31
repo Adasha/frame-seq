@@ -592,9 +592,10 @@ describe('<frame-seq>', () => {
             expect(visible(el)).toEqual(['g2.png']);
         });
 
-        it.each(['f.png', 'f[a-b].png', 'f[1-2]_[1-2].png', 'f[1-10001].png'])('warns about %s and uses the children', src => {
+        it.each(['f.png', 'f[a-b].png', 'f[1-2]_[1-2].png', 'f[1-10001].png', 'f.png[8]', 'f.png[0x3]', 'f.png[101x100]', 'f[1-2]_[1-2].png[4x2]'])('warns about %s and uses the children', async src => {
             const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
             const el = mountSrc(src, '', '<span>a</span>');
+            await Promise.resolve();
             expect(warn).toHaveBeenCalledTimes(1);
             expect(images(el)).toEqual([]);
             expect(el.totalFrames).toBe(1);
@@ -637,6 +638,303 @@ describe('<frame-seq>', () => {
             {
                 delete HTMLImageElement.prototype.decode;
             }
+        });
+    });
+
+    describe('choosing frames from src', () => {
+        const urls = el => [...el.shadowRoot.querySelectorAll('img')].map(img => parseInt(img.getAttribute('src')));
+
+        it.each([
+            ['frame-start="3"', [3, 4, 5, 6, 7, 8]],
+            ['frame-end="3"', [1, 2, 3]],
+            ['frame-start="3" frame-end="5"', [3, 4, 5]],
+            ['frame-start="5" frame-end="3"', [5, 4, 3]],
+            ['frame-step="3"', [1, 4, 7]],
+            ['frame-start="2" frame-end="6" frame-step="2"', [2, 4, 6]],
+            ['frame-start="6" frame-end="1" frame-step="2"', [6, 4, 2]],
+            ['frame-step="100"', [1]]
+        ])('applies %s, renumbering from 1', (attrs, expected) => {
+            const el = mount(`src="[1-8].png" ${attrs}`);
+            expect(urls(el)).toEqual(expected);
+            expect(el.totalFrames).toBe(expected.length);
+            expect(el.currentFrame).toBe(1);
+        });
+
+        it('warns about a range beyond the frames, using the closest', async () => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const el = mount('src="[1-8].png" frame-start="7" frame-end="12"');
+            await Promise.resolve();
+            expect(urls(el)).toEqual([7, 8]);
+            expect(warn).toHaveBeenCalledTimes(1);
+            warn.mockRestore();
+        });
+
+        it('can be changed with properties', () => {
+            const el = mount('src="[1-8].png"');
+            expect([el.frameStart, el.frameEnd, el.frameStep]).toEqual([1, null, 1]);
+            el.frameStart = 2;
+            el.frameEnd = 5;
+            el.frameStep = 3;
+            expect(urls(el)).toEqual([2, 5]);
+            el.frameEnd = null;
+            expect(el.hasAttribute('frame-end')).toBe(false);
+            expect(urls(el)).toEqual([2, 5, 8]);
+        });
+
+        it('has no effect on nested frames', () => {
+            expect(mount('frame-start="2" frame-end="3"').totalFrames).toBe(5);
+        });
+    });
+
+    describe('sprite sheets', () => {
+        // jsdom doesn't load images or draw, so sheets are loaded by hand.
+        let sheets, drawn, decoded, warn, saved;
+        const settle = () => new Promise(resolve => setTimeout(resolve));
+
+        beforeEach(() => {
+            sheets = [];
+            drawn = new Map();
+            decoded = [];
+            warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const prototype = HTMLImageElement.prototype;
+            saved = ['complete', 'naturalWidth', 'naturalHeight'].map(name => [name, Object.getOwnPropertyDescriptor(prototype, name)]);
+            Object.defineProperties(prototype, {
+                complete: { configurable: true, get() { return Boolean(this.size); } },
+                naturalWidth: { configurable: true, get() { return this.size?.[0] ?? 0; } },
+                naturalHeight: { configurable: true, get() { return this.size?.[1] ?? 0; } }
+            });
+            prototype.decode = function()
+            {
+                decoded.push(this.getAttribute('src'));
+                return this.size?.[0] === 0 ? Promise.reject(new Error()) : Promise.resolve();
+            };
+            const RealImage = window.Image;
+            vi.stubGlobal('Image', function()
+            {
+                const sheet = new RealImage();
+                sheets.push(sheet);
+                return sheet;
+            });
+            vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function()
+            {
+                return { drawImage: (...args) => drawn.set(this, args) };
+            });
+        });
+
+        afterEach(() => {
+            document.body.innerHTML = '';
+            vi.unstubAllGlobals();
+            vi.restoreAllMocks();
+            saved.forEach(([name, descriptor]) => Object.defineProperty(HTMLImageElement.prototype, name, descriptor));
+            delete HTMLImageElement.prototype.decode;
+        });
+
+        async function load(sheet, width, height)
+        {
+            sheet.size = [width, height];
+            sheet.dispatchEvent(new Event(width ? 'load' : 'error'));
+            await settle();
+        }
+
+        const canvases = el => [...el.shadowRoot.querySelectorAll('canvas')];
+        // The size and top left corner of each cell that is drawn, by its sheet's URL.
+        const cells = el => canvases(el).filter(canvas => canvas.width).map(canvas => {
+            const [sheet, x, y, width, height] = drawn.get(canvas);
+            expect([canvas.width, canvas.height]).toEqual([width, height]);
+            return `${sheet.getAttribute('src')} ${x},${y} ${width}x${height}`;
+        });
+
+        it('shows one cell at a time, by row, and frees the others', async () => {
+            const el = mount('src="walk.png" sheet-columns="3" sheet-rows="2"');
+            expect(el.totalFrames).toBe(6);
+            expect(sheets).toHaveLength(1);
+            expect(canvases(el).every(canvas => canvas.part.contains('frame') && !canvas.width && !canvas.height)).toBe(true);
+            await load(sheets[0], 90, 40);
+            expect(cells(el)).toEqual(['walk.png 0,0 30x20']);
+            for(const [frame, corner] of [[3, '60,0'], [4, '0,20'], [6, '60,20']])
+            {
+                el.currentFrame = frame;
+                await nextFrame();
+                expect(cells(el)).toEqual([`walk.png ${corner} 30x20`]);
+            }
+            expect(warn).not.toHaveBeenCalled();
+        });
+
+        it.each([
+            ['src="a.png[3x2]"', 6],
+            ['src="a.png[ 3 X 2 ]"', 6],
+            ['src="a.png?v=1[3x2]"', 6],
+            ['src="a.png[4x2, 1-7]"', 7],
+            ['src="a.png[4x2,5-8]"', 4],
+            ['src="a.png" sheet-columns="8"', 8],
+            ['src="a.png" sheet-rows="8"', 8],
+            ['src="a.png[4x2]" sheet-rows="3"', 12],
+            ['src="a.png[4x2, 5-8]" frame-end="6"', 2],
+            ['src="a.png" sheet-columns="4" sheet-rows="2" frame-start="2" frame-step="3"', 3]
+        ])('reads the grid and range from %s', async (attrs, total) => {
+            const el = mount(attrs);
+            await settle();
+            expect(el.totalFrames).toBe(total);
+            expect(sheets).toHaveLength(1);
+            expect(sheets[0].getAttribute('src')).toMatch(/^a\.png(\?v=1)?$/);
+            expect(warn).not.toHaveBeenCalled();
+        });
+
+        it('starts at the first cell of a range', async () => {
+            const el = mount('src="a.png[4x2, 6-8]"');
+            await load(sheets[0], 80, 40);
+            expect(cells(el)).toEqual(['a.png 20,20 20x20']);
+        });
+
+        it('allows for gaps and a margin', async () => {
+            const el = mount('src="a.png[3x2]" sheet-gap="2" sheet-margin="5"');
+            await load(sheets[0], 44, 32);
+            el.currentFrame = 5;
+            await nextFrame();
+            expect(cells(el)).toEqual(['a.png 17,17 10x10']);
+            expect(warn).not.toHaveBeenCalled();
+        });
+
+        it('plays on from one sheet to the next, only loading those it needs', async () => {
+            const el = mount('src="a[1-3].png[2x1, 2-4]"');
+            expect(el.totalFrames).toBe(3);
+            expect(sheets.map(sheet => sheet.getAttribute('src'))).toEqual(['a1.png', 'a2.png']);
+            await load(sheets[0], 20, 10);
+            await load(sheets[1], 40, 20);
+            expect(cells(el)).toEqual(['a1.png 10,0 10x10']);
+            el.currentFrame = 2;
+            await nextFrame();
+            expect(cells(el)).toEqual(['a2.png 0,0 20x20']);
+        });
+
+        it('lets scripts set attributes in any order, without extra requests or warnings', async () => {
+            const el = document.createElement('frame-seq');
+            document.body.append(el);
+            el.src = 'a.png';
+            el.frameEnd = 7;
+            el.sheetColumns = 4;
+            el.sheetRows = 2;
+            expect(el.totalFrames).toBe(7);
+            await settle();
+            expect(sheets).toHaveLength(1);
+            expect(warn).not.toHaveBeenCalled();
+            await load(sheets[0], 80, 40);
+            // Already loaded, so it is redrawn straight away.
+            el.sheetColumns = 2;
+            expect(cells(el)).toEqual(['a.png 0,0 40x20']);
+            expect(sheets).toHaveLength(1);
+        });
+
+        it('reflects its properties, including the shorthand', () => {
+            const el = mount('src="a.png[4x2, 5-8]" sheet-gap="1"');
+            const read = () => [el.sheetColumns, el.sheetRows, el.sheetGap, el.sheetMargin, el.frameStart, el.frameEnd, el.frameStep];
+            expect(read()).toEqual([4, 2, 1, 0, 5, 8, 1]);
+            Object.assign(el, { sheetColumns: 5, sheetRows: 3, sheetGap: 0, sheetMargin: 2, frameStart: 1, frameEnd: 9, frameStep: 2 });
+            expect(read()).toEqual([5, 3, 0, 2, 1, 9, 2]);
+            expect(el.getAttribute('sheet-columns')).toBe('5');
+        });
+
+        it.each([
+            ['sheet-columns', '0'], ['sheet-rows', '1.5'], ['sheet-gap', '-1'], ['sheet-margin', '2px'],
+            ['frame-start', '0'], ['frame-end', 'last'], ['frame-step', '']
+        ])('warns about and ignores %s="%s"', async (name, value) => {
+            const el = mount(`src="a.png[4x2]" ${name}="${value}"`);
+            await settle();
+            expect(el.totalFrames).toBe(8);
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(warn.mock.calls[0][0]).toContain(name);
+        });
+
+        it.each(['a.png[4x2, 0-3]', 'a.png[4x2, 3-9]'])('keeps %s to the cells there are', async src => {
+            const el = mount(`src="${src}"`);
+            await settle();
+            expect(el.totalFrames).toBe(src.includes('0-3') ? 3 : 6);
+            expect(warn).toHaveBeenCalledTimes(1);
+        });
+
+        it.each([
+            ['does not load', 0, 0, 'could not load', 0],
+            ['does not divide evenly', 83, 40, 'evenly', 1],
+            ['is smaller than its grid', 3, 40, 'evenly', 0]
+        ])('warns if the sheet %s', async (_, width, height, message, visible) => {
+            const el = mount('src="a.png[4x2]"');
+            await load(sheets[0], width, height);
+            expect(warn).toHaveBeenCalledTimes(1);
+            expect(warn.mock.calls[0][0]).toContain(message);
+            expect(cells(el)).toHaveLength(visible);
+            expect(el.totalFrames).toBe(8);
+        });
+
+        it('does not let a broken sheet hold up playback', async () => {
+            const el = mount('src="a.png[4x2]" fps="60" autoplay');
+            await load(sheets[0], 0, 0);
+            await vi.waitFor(() => expect(el.currentFrame).toBeGreaterThan(2));
+            expect(el.buffering).toBe(false);
+        });
+
+        it('ignores a sheet that loads after it has been replaced', async () => {
+            const el = mount('src="a.png[4x2]"', 1);
+            el.removeAttribute('src');
+            await load(sheets[0], 0, 0);
+            expect(warn).not.toHaveBeenCalled();
+            expect(canvases(el)).toEqual([]);
+            expect(el.totalFrames).toBe(1);
+        });
+
+        it('requests a broken sheet again when the grid changes', async () => {
+            const el = mount('src="a.png[4x2]"');
+            await load(sheets[0], 0, 0);
+            el.sheetRows = 3;
+            expect(sheets).toHaveLength(2);
+        });
+
+        it('buffers until the sheet has loaded', async () => {
+            const el = mount('src="a.png[4x2]" fps="60" autoplay');
+            await vi.waitFor(() => expect(el.buffering).toBe(true));
+            expect(el.currentFrame).toBe(1);
+            await load(sheets[0], 80, 40);
+            await vi.waitFor(() => expect(el.currentFrame).toBeGreaterThan(1));
+        });
+
+        it('preloads each sheet once', async () => {
+            const el = mount('src="a[1-2].png[4x2]" preload');
+            decoded = [];
+            // A second preload, as the first may share its requests with drawing.
+            await vi.waitFor(() => expect(el.loaded).toBe(true));
+            el.src = 'b[1-2].png[4x2]';
+            expect(el.loaded).toBe(false);
+            await vi.waitFor(() => expect(el.loaded).toBe(true));
+            expect(decoded.filter(url => url.startsWith('b'))).toEqual(['b1.png', 'b2.png']);
+        });
+
+        it('sorts by sheet filename, keeping the order of the cells', async () => {
+            const el = mount('src="a[2-1].png[2x1]" data-sorting="frame"');
+            await load(sheets[0], 20, 10);
+            await load(sheets[1], 20, 10);
+            expect(cells(el)).toEqual(['a1.png 0,0 10x10']);
+            el.currentFrame = 4;
+            await nextFrame();
+            expect(cells(el)).toEqual(['a2.png 10,0 10x10']);
+        });
+
+        it.each(['', 'onion-background="light"'])('draws onion skins %s', async attrs => {
+            const el = mount(`src="a.png[4x1]" onion-before onion-after ${attrs}`);
+            await load(sheets[0], 40, 10);
+            el.currentFrame = 3;
+            await nextFrame();
+            const parts = () => canvases(el).filter(canvas => canvas.width)
+                .map(canvas => `${drawn.get(canvas)[1] / 10 + 1} ${canvas.part}`).sort();
+            expect(parts()).toEqual(['2 frame onion-before', '3 frame', '4 frame onion-after']);
+            if(attrs)
+            {
+                expect(el.shadowRoot.querySelector('.onion.before canvas')).not.toBeNull();
+                expect(el.shadowRoot.querySelector('.onion.after canvas')).not.toBeNull();
+            }
+            el.currentFrame = 4;
+            await nextFrame();
+            expect(parts()).toEqual(['3 frame onion-before', '4 frame']);
+            el.src = 'b.png[2x1]';
+            expect(canvases(el)).toHaveLength(2);
         });
     });
 
