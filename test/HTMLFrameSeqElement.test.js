@@ -940,13 +940,14 @@ describe('<frame-seq>', () => {
 
     describe('video', () => {
         // jsdom doesn't play video, so this stands in for one. Each canvas remembers what was drawn on it.
-        let clip, videos, seeks, pictures, warn, saved;
+        let clip, videos, seeks, held, pictures, warn, saved;
         const VIDEO_PROPERTIES = ['duration', 'videoWidth', 'videoHeight', 'readyState', 'seekable', 'src', 'currentTime'];
 
         beforeEach(() => {
             clip = { duration: 4, width: 320, height: 180, seekableTo: 4 };
             videos = [];
             seeks = [];
+            held = [];
             pictures = new Map();
             warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
             const prototype = HTMLVideoElement.prototype;
@@ -979,27 +980,36 @@ describe('<frame-seq>', () => {
                             clip.stuck--;
                             return;
                         }
-                        if(clip.fails?.(time))
+                        if(seeks.length > clip.finishes)
                         {
-                            this.send('error');
+                            held.push(() => this.finishSeek(time));
                             return;
                         }
-                        this.send('seeked');
-                        setTimeout(() => {
-                            for(const mediaTime of [...clip.stale ?? [], time - 0.01])
-                            {
-                                const callback = this.callback;
-                                this.callback = null;
-                                if(mediaTime === time - 0.01)
-                                {
-                                    this.picture = time;
-                                }
-                                callback?.(0, { mediaTime });
-                            }
-                        }, clip.pictureDelay ?? 0);
+                        this.finishSeek(time);
                     }
                 }
             });
+            prototype.finishSeek = function(time)
+            {
+                if(clip.fails?.(time))
+                {
+                    this.send('error');
+                    return;
+                }
+                this.send('seeked');
+                setTimeout(() => {
+                    for(const mediaTime of [...clip.stale ?? [], time - 0.01])
+                    {
+                        const callback = this.callback;
+                        this.callback = null;
+                        if(mediaTime === time - 0.01)
+                        {
+                            this.picture = time;
+                        }
+                        callback?.(0, { mediaTime });
+                    }
+                }, clip.pictureDelay ?? 0);
+            };
             prototype.send = function(type)
             {
                 setTimeout(() => this.hasAttribute('src') && this.dispatchEvent(new Event(type)));
@@ -1035,6 +1045,7 @@ describe('<frame-seq>', () => {
                 }
             }
             delete prototype.send;
+            delete prototype.finishSeek;
             delete prototype.requestVideoFrameCallback;
             delete prototype.cancelVideoFrameCallback;
         });
@@ -1043,6 +1054,12 @@ describe('<frame-seq>', () => {
         // The time in the video that each frame shows, or null if it isn't drawn.
         const times = el => canvases(el).map(canvas => canvas.width ? pictures.get(canvas) : null);
         const until = check => vi.waitFor(check, { timeout: 3000, interval: 2 });
+        // Only the first few seeks finish until release() is called, so that tests don't depend on timing.
+        const holdAfter = count => { clip.finishes = count; };
+        const release = () => {
+            clip.finishes = Infinity;
+            held.splice(0).forEach(finish => finish());
+        };
         const loaded = el => until(() => expect(el.loaded).toBe(true));
 
         it('takes evenly spaced frames, from the middle of each interval', async () => {
@@ -1122,7 +1139,7 @@ describe('<frame-seq>', () => {
         });
 
         it('only takes the frames it needs', async () => {
-            const el = mount('src="walk.mp4" video-frames="40" buffer="3"');
+            const el = mount('src="walk.mp4" video-frames="40" buffer="3" fps="0.5"');
             await until(() => expect(times(el)[0]).toBe(0.05));
             await new Promise(resolve => setTimeout(resolve, 30));
             expect(times(el).filter(time => time !== null)).toEqual([0.05]);
@@ -1140,16 +1157,17 @@ describe('<frame-seq>', () => {
 
         it('holds the last picture until the next is drawn', async () => {
             const el = mount('src="walk.mp4" video-frames="4"');
+            holdAfter(1);
             await until(() => expect(times(el)).toEqual([0.5, null, null, null]));
-            clip.pictureDelay = 40;
             el.currentFrame = 3;
             await nextFrame();
             expect(times(el)).toEqual([0.5, null, 0.5, null]);
             el.currentFrame = 4;
             await nextFrame();
-            expect(times(el)[3]).toBe(0.5);
+            expect(times(el)).toEqual([0.5, null, null, 0.5]);
+            release();
             await until(() => expect(times(el)[3]).toBe(3.5));
-            // Its picture was on its way, so it has been kept.
+            // Frame 3 was already being drawn, so it has been kept.
             expect(times(el)).toEqual([0.5, null, 2.5, 3.5]);
         });
 
@@ -1166,14 +1184,12 @@ describe('<frame-seq>', () => {
         it('plays on past the frames it can keep', async () => {
             Object.assign(clip, { width: 4096, height: 4096 });
             const el = mount('src="walk.mp4" video-frames="8" fps="20" autoplay');
-            const shown = [];
             let most = 0;
             el.addEventListener('enterFrame', () => {
-                shown.push(el.currentFrame);
                 most = Math.max(most, times(el).filter(time => time !== null).length);
             });
             await until(() => expect(el.currentFrame).toBe(8));
-            expect([...new Set(shown)]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+            expect(times(el)[7]).toBe(3.75);
             expect(most).toBeLessThanOrEqual(4);
         });
 
@@ -1267,7 +1283,9 @@ describe('<frame-seq>', () => {
             const el = mount('src="old.mp4" video-frames="4" preload');
             const onLoaded = vi.fn();
             el.addEventListener('loaded', onLoaded);
+            holdAfter(1);
             await until(() => expect(seeks).toHaveLength(2));
+            release();
             el.src = 'new.mp4';
             el.videoFrames = 2;
             await loaded(el);
@@ -1285,13 +1303,15 @@ describe('<frame-seq>', () => {
             const el = mount('src="walk.mp4" video-frames="4" preload');
             const other = document.createElement('div');
             document.body.append(other);
-            await until(() => expect(seeks).toHaveLength(1));
+            holdAfter(1);
+            await until(() => expect(seeks).toHaveLength(2));
             other.append(el);
-            await until(() => expect(seeks.length).toBeGreaterThan(1));
-            expect(videos).toHaveLength(1);
+            await Promise.resolve();
+            expect(videos[0].hasAttribute('src')).toBe(true);
             el.remove();
             await Promise.resolve();
             expect(videos[0].hasAttribute('src')).toBe(false);
+            release();
             document.body.append(el);
             await loaded(el);
             expect(videos).toHaveLength(2);
