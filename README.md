@@ -46,6 +46,8 @@ import 'frame-seq';        // <frame-seq>
 import 'frame-seq/player'; // <frame-seq> and <frame-seq-player>
 ```
 
+To have your editor suggest and describe the attributes, see [Editor support](docs/editors.md).
+
 Then nest your frames inside a `<frame-seq>`:
 
 ```HTML
@@ -120,6 +122,7 @@ if(matchMedia('(prefers-reduced-motion: reduce)').matches)
 - [Onion skinning](docs/onion-skinning.md) - comparing adjacent frames, and styling the overlays
 - [Player controls](docs/player.md) - the basic and advanced controls, and styling them
 - [Reference](docs/reference.md) - every attribute, property, method and event
+- [Editor support](docs/editors.md) - attribute suggestions in VS Code and JetBrains editors
 
 
 
@@ -132,11 +135,13 @@ npm install
 npm run dev     # serve the repo with live-built dist at http://localhost:8000/tests/suite.html
 npm test        # unit tests (Vitest + jsdom)
 npm run lint    # ESLint
-npm run build   # write both elements to dist/, each with a minified build and source map
+npm run build   # write both elements to dist/, each with a minified build and source map, and the editor metadata
 npm run docs    # generate API docs from the source into docs/api/
 ```
 
-`dist/` is committed so the element can be used straight from the repo; CI fails if it is out of date with `src/`.
+`dist/` is committed so the element can be used straight from the repo; CI fails if it is out of date with `src/`, `metadata/` or the version in `package.json`.
+
+When you add an attribute, describe it in [`metadata/elements.js`](metadata/elements.js) and the docs. The tests fail if you don't. [Editor support](docs/editors.md) is generated from that file.
 
 
 

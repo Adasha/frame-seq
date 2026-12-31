@@ -1,0 +1,270 @@
+{
+  "schemaVersion": "2.1.0",
+  "modules": [
+    {
+      "kind": "javascript-module",
+      "path": "dist/HTMLFrameSeqElement.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "name": "HTMLFrameSeqElement",
+          "description": "Plays images or other elements in sequence, like a flipbook. The frames are nested inside it or come from `src`.",
+          "superclass": {
+            "name": "HTMLElement"
+          },
+          "customElement": true,
+          "tagName": "frame-seq",
+          "attributes": [
+            {
+              "name": "src",
+              "description": "Where the frames come from, instead of nested elements: a numbered image sequence such as `walk[0001-0008].png`, or the URL of a sprite sheet or video. For a sheet, also set `sheet-columns` or `sheet-rows`. For a video, also set `video-fps` or `video-frames`.",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "sheet-columns",
+              "description": "The number of columns in a sprite sheet. Setting this or `sheet-rows` makes `src` a sheet.",
+              "type": {
+                "text": "number"
+              },
+              "default": "1"
+            },
+            {
+              "name": "sheet-rows",
+              "description": "The number of rows in a sprite sheet. Setting this or `sheet-columns` makes `src` a sheet.",
+              "type": {
+                "text": "number"
+              },
+              "default": "1"
+            },
+            {
+              "name": "sheet-gap",
+              "description": "The space between the cells of a sprite sheet, in image pixels.",
+              "type": {
+                "text": "number"
+              },
+              "default": "0"
+            },
+            {
+              "name": "sheet-margin",
+              "description": "The space around the edge of a sprite sheet, in image pixels.",
+              "type": {
+                "text": "number"
+              },
+              "default": "0"
+            },
+            {
+              "name": "video-fps",
+              "description": "How many frames to take from each second of a video. Setting this or `video-frames` makes `src` a video. Also the default for `fps`.",
+              "type": {
+                "text": "number"
+              }
+            },
+            {
+              "name": "video-frames",
+              "description": "How many evenly spaced frames to take from a video. Setting this or `video-fps` makes `src` a video. Overrides `video-fps`.",
+              "type": {
+                "text": "number"
+              }
+            },
+            {
+              "name": "video-start",
+              "description": "Where to start taking frames from a video, in seconds.",
+              "type": {
+                "text": "number"
+              },
+              "default": "0"
+            },
+            {
+              "name": "video-end",
+              "description": "Where to stop taking frames from a video, in seconds. Uses the rest of the video if not set. If it is before `video-start`, the frames count down.",
+              "type": {
+                "text": "number"
+              }
+            },
+            {
+              "name": "frame-start",
+              "description": "The first frame of `src` to use, starting from 1. Has no effect on nested frames.",
+              "type": {
+                "text": "number"
+              },
+              "default": "1"
+            },
+            {
+              "name": "frame-end",
+              "description": "The last frame of `src` to use. Uses all the rest if not set. If it is before `frame-start`, the frames count down. Has no effect on nested frames.",
+              "type": {
+                "text": "number"
+              }
+            },
+            {
+              "name": "frame-step",
+              "description": "Use every nth frame of `src`, such as `2` for every other one. Has no effect on nested frames.",
+              "type": {
+                "text": "number"
+              },
+              "default": "1"
+            },
+            {
+              "name": "fps",
+              "description": "Playback speed, in frames per second. For a video, defaults to `video-fps` if that is in use.",
+              "type": {
+                "text": "number"
+              },
+              "default": "15"
+            },
+            {
+              "name": "autoplay",
+              "description": "Starts playing as soon as the element is on the page.",
+              "type": {
+                "text": "boolean"
+              }
+            },
+            {
+              "name": "reverse",
+              "description": "Plays in the opposite direction.",
+              "type": {
+                "text": "boolean"
+              }
+            },
+            {
+              "name": "pingpong",
+              "description": "Turns around at the end and plays back to the start, once or continuously with `loop`.",
+              "type": {
+                "text": "boolean"
+              }
+            },
+            {
+              "name": "loop",
+              "description": "Repeats the animation continuously.",
+              "type": {
+                "text": "boolean"
+              }
+            },
+            {
+              "name": "onion-before",
+              "description": "Onion skinning: how many of the previous frames to show as faded overlays. Without a value, shows one.",
+              "type": {
+                "text": "number"
+              },
+              "default": "0"
+            },
+            {
+              "name": "onion-after",
+              "description": "Onion skinning: how many of the next frames to show as faded overlays. Without a value, shows one.",
+              "type": {
+                "text": "number"
+              },
+              "default": "0"
+            },
+            {
+              "name": "onion-loop",
+              "description": "Onion skinning: carries the overlays on past either end from the other. Only has an effect with `loop`, and not with `pingpong`.",
+              "type": {
+                "text": "boolean"
+              }
+            },
+            {
+              "name": "onion-background",
+              "description": "Onion skinning: what the frames are drawn on, so that overlays only show their lines and can be tinted.",
+              "type": {
+                "text": "'light' | 'dark'"
+              }
+            },
+            {
+              "name": "width",
+              "description": "The width of the element, in pixels (`320`) or as a percentage (`50%`). Frames are scaled to fit.",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "height",
+              "description": "The height of the element, in pixels (`240`) or as a percentage (`50%`). Frames are scaled to fit.",
+              "type": {
+                "text": "string"
+              }
+            },
+            {
+              "name": "fit",
+              "description": "How images are scaled to the element's size, as in CSS `object-fit`.",
+              "type": {
+                "text": "'contain' | 'cover' | 'fill' | 'none' | 'scale-down'"
+              },
+              "default": "contain"
+            },
+            {
+              "name": "preload",
+              "description": "Decodes all the frames before playback starts.",
+              "type": {
+                "text": "boolean"
+              }
+            },
+            {
+              "name": "buffer",
+              "description": "How many upcoming frames to decode ahead during playback. `0` turns buffering off.",
+              "type": {
+                "text": "number"
+              },
+              "default": "10"
+            },
+            {
+              "name": "data-sorting",
+              "description": "The order of the frames.",
+              "type": {
+                "text": "'default' | 'frame' | 'reverse'"
+              },
+              "default": "default"
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "frame-seq",
+          "declaration": {
+            "name": "HTMLFrameSeqElement",
+            "module": "dist/HTMLFrameSeqElement.js"
+          }
+        }
+      ]
+    },
+    {
+      "kind": "javascript-module",
+      "path": "dist/HTMLFrameSeqPlayerElement.js",
+      "declarations": [
+        {
+          "kind": "class",
+          "name": "HTMLFrameSeqPlayerElement",
+          "description": "Adds player controls to the `<frame-seq>` directly inside it.",
+          "superclass": {
+            "name": "HTMLElement"
+          },
+          "customElement": true,
+          "tagName": "frame-seq-player",
+          "attributes": [
+            {
+              "name": "advanced",
+              "description": "Adds a second row of controls for animators, with first and last frame, reverse, ping-pong, onion skinning and frame rate.",
+              "type": {
+                "text": "boolean"
+              }
+            }
+          ]
+        }
+      ],
+      "exports": [
+        {
+          "kind": "custom-element-definition",
+          "name": "frame-seq-player",
+          "declaration": {
+            "name": "HTMLFrameSeqPlayerElement",
+            "module": "dist/HTMLFrameSeqPlayerElement.js"
+          }
+        }
+      ]
+    }
+  ]
+}

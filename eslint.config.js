@@ -13,6 +13,10 @@ export default [
         },
     },
     {
+        files: ['metadata/**/*.js'],
+        languageOptions: { globals: globals.node },
+    },
+    {
         files: ['test/**/*.js'],
         languageOptions: { globals: { ...globals.browser, ...globals.node } },
     },
