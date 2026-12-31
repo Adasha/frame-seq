@@ -1146,6 +1146,149 @@ describe('<frame-seq>', () => {
         });
     });
 
+    describe('onion-background', () => {
+        const group = (el, side) => el.shadowRoot.querySelector(`.onion.${side}`);
+        const slotted = (el, side) => group(el, side).querySelector('slot').assignedElements().map(frame => frame.textContent);
+        const styles = el => el.shadowRoot.adoptedStyleSheets
+            .flatMap(sheet => [...sheet.cssRules]).map(rule => rule.cssText).join('\n');
+
+        it('leaves overlays where they are unless it is set', () => {
+            const el = mount('onion-before onion-after');
+            expect(el.onionBackground).toBeNull();
+            expect(el.querySelector('[slot]')).toBeNull();
+            expect(group(el, 'before').hidden).toBe(true);
+            expect(group(el, 'after').hidden).toBe(true);
+        });
+
+        it('groups nested overlays by side, without changing the frames or their order', async () => {
+            const el = mount('onion-background="light" onion-before="2" onion-after');
+            const children = [...el.children];
+            el.gotoAndPause(3);
+            await nextFrame();
+            expect(slotted(el, 'before')).toEqual(['1', '2']);
+            expect(slotted(el, 'after')).toEqual(['4']);
+            expect(el.totalFrames).toBe(5);
+            el.gotoAndPause(4);
+            await nextFrame();
+            expect(slotted(el, 'before')).toEqual(['2', '3']);
+            expect(slotted(el, 'after')).toEqual(['5']);
+            expect(el.children[0].hasAttribute('slot')).toBe(false);
+            expect([...el.children]).toEqual(children);
+            el.gotoAndPause(5);
+            await nextFrame();
+            expect(group(el, 'before').hidden).toBe(false);
+            expect(group(el, 'after').hidden).toBe(true);
+        });
+
+        it('groups generated overlays by side, keeping their parts', async () => {
+            const el = mount('src="walk[1-5].png" onion-background="dark" onion-before onion-after');
+            const images = side => [...group(el, side).querySelectorAll('img')].map(img => `${img.getAttribute('src')} ${img.part}`);
+            el.gotoAndPause(3);
+            await nextFrame();
+            expect(images('before')).toEqual(['walk2.png frame onion-before']);
+            expect(images('after')).toEqual(['walk4.png frame onion-after']);
+            el.gotoAndPause(4);
+            await nextFrame();
+            expect(images('before')).toEqual(['walk3.png frame onion-before']);
+            expect(images('after')).toEqual(['walk5.png frame onion-after']);
+            expect(el.shadowRoot.querySelectorAll('img')).toHaveLength(5);
+            el.src = 'run[1-2].png';
+            expect(el.shadowRoot.querySelectorAll('img')).toHaveLength(2);
+            expect(images('before')).toEqual(['run1.png frame onion-before']);
+        });
+
+        it('follows frame order and onion-loop', () => {
+            const el = mount('onion-background="light" onion-before onion-after loop onion-loop data-sorting="reverse"');
+            expect(slotted(el, 'before')).toEqual(['1']);
+            expect(slotted(el, 'after')).toEqual(['4']);
+        });
+
+        it('settles after moving overlays, but still notices frames being added and removed', async () => {
+            const el = mount('onion-background="light" onion-before onion-after', 3);
+            await nextFrame();
+            const entered = vi.fn();
+            el.addEventListener('enterFrame', entered);
+            el.nextFrame();
+            for(let i = 0; i < 5; i++)
+            {
+                await nextFrame();
+            }
+            expect(entered).toHaveBeenCalledTimes(1);
+            const overlay = el.children[2];
+            overlay.remove();
+            await nextFrame();
+            expect(overlay.hasAttribute('slot')).toBe(false);
+            expect(overlay.hasAttribute('inert')).toBe(false);
+            expect(el.totalFrames).toBe(2);
+            expect(group(el, 'after').hidden).toBe(true);
+            el.append(overlay);
+            await nextFrame();
+            expect(slotted(el, 'after')).toEqual(['3']);
+        });
+
+        it("ignores children the page has given a slot, and doesn't take it from them", async () => {
+            const el = mount('onion-background="light" onion-after', 3);
+            const other = document.createElement('p');
+            other.slot = 'caption';
+            el.prepend(other);
+            await nextFrame();
+            expect(el.totalFrames).toBe(3);
+            expect(other.slot).toBe('caption');
+            expect(slotted(el, 'after')).toEqual(['2']);
+        });
+
+        it('returns the frames when turned off, disconnected or replaced by src', async () => {
+            const el = mount('onion-background="light" onion-after');
+            const moved = () => el.querySelectorAll('[slot]').length;
+            expect(moved()).toBe(1);
+            el.onionBackground = null;
+            await nextFrame();
+            expect(el.hasAttribute('onion-background')).toBe(false);
+            expect(moved()).toBe(0);
+            expect(group(el, 'after').hidden).toBe(true);
+            el.onionBackground = 'dark';
+            await nextFrame();
+            expect(moved()).toBe(1);
+            el.src = 'walk[1-3].png';
+            expect(moved()).toBe(0);
+            el.removeAttribute('src');
+            expect(moved()).toBe(1);
+            el.remove();
+            expect(moved()).toBe(0);
+            document.body.append(el);
+            expect(moved()).toBe(1);
+        });
+
+        it('blends and tints to suit the background, with stronger overlays', async () => {
+            const replaceSync = vi.spyOn(CSSStyleSheet.prototype, 'replaceSync');
+            const el = mount('onion-after');
+            expect(replaceSync.mock.lastCall[0]).toContain('min(0.25, 1.1 / ');
+            expect(replaceSync.mock.lastCall[0]).not.toContain('--frame-seq-onion-tint');
+            el.onionBackground = 'light';
+            await nextFrame();
+            const light = replaceSync.mock.lastCall[0];
+            expect(light).toContain('min(0.5, 2.2 / ');
+            expect(light).toMatch(/mix-blend-mode: multiply;\s+background: #fff/);
+            expect(light).toContain('var(--frame-seq-onion-tint-after, #000)');
+            el.onionBackground = 'dark';
+            await nextFrame();
+            const dark = replaceSync.mock.lastCall[0];
+            expect(dark).toMatch(/mix-blend-mode: screen;\s+background: #000/);
+            expect(dark).toContain('var(--frame-seq-onion-tint-before, #fff)');
+            replaceSync.mockRestore();
+            expect(styles(el)).toContain('.onion');
+        });
+
+        it.each([['light', 'light'], [' DARK ', 'dark'], ['', null], ['green', null], ['constructor', null]])('reads %o as %o', (value, expected) => {
+            const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+            const el = mount();
+            el.setAttribute('onion-background', value);
+            expect(el.onionBackground).toBe(expected);
+            expect(warn).toHaveBeenCalledTimes(expected ? 0 : 1);
+            warn.mockRestore();
+        });
+    });
+
     describe('sizing', () => {
         // jsdom has no layout, so check the styles the element generates.
         const styles = el => el.shadowRoot.adoptedStyleSheets

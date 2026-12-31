@@ -18,7 +18,7 @@ To control how strongly the overlays show, set these in CSS:
 
 | Property | Default | Description |
 |---|---|---|
-| `--frame-seq-onion-opacity` | up to `0.25`, less with more frames | The opacity of the nearest frames. |
+| `--frame-seq-onion-opacity` | up to `0.25`, less with more frames | The opacity of the nearest frames. The default is doubled if you set a [background](#backgrounds-and-tinting). |
 | `--frame-seq-onion-fade` | `1` | How quickly frames fade with distance. `0` shows them all equally, and higher numbers fade faster. |
 
 For example, this leaves a strong, even trail:
@@ -26,6 +26,34 @@ For example, this leaves a strong, even trail:
 ```HTML
 <frame-seq src="walk/walk[0001-0008].png" onion-before="7" style="--frame-seq-onion-opacity: 0.4; --frame-seq-onion-fade: 0"></frame-seq>
 ```
+
+
+
+## Backgrounds and tinting
+
+Normally the background of each overlay veils the current frame. If your frames are drawings on a plain background, set `onion-background` so that only the lines show:
+
+| Value | Use for |
+|---|---|
+| `light` | Dark lines on a white, pale or transparent background. |
+| `dark` | Light lines on a black, dark or transparent background. |
+
+You can then give each side its own colour in CSS:
+
+| Property | Default | Description |
+|---|---|---|
+| `--frame-seq-onion-tint-before` | none | A colour for the lines of earlier frames. |
+| `--frame-seq-onion-tint-after` | none | A colour for the lines of later frames. |
+
+```HTML
+<frame-seq src="walk/walk[0001-0008].png" onion-before="2" onion-after="2" onion-background="light" style="--frame-seq-onion-tint-before: #c00; --frame-seq-onion-tint-after: #06c"></frame-seq>
+```
+
+The tints have no effect without `onion-background`. The further a line is from the background, the more of the tint it takes, so black lines on white take all of it and grey ones are paler.
+
+If your frames are transparent, the overlays blend with the page behind them. They can't if a parent element is isolated from the page, for example by `opacity`, `transform` or `isolation`. Give that parent a background, or a white or black box appears behind the frames.
+
+While `onion-background` is set, nested overlays are given a `slot` attribute, which is removed afterwards.
 
 
 
@@ -64,14 +92,14 @@ You can style the overlays on each side separately. How to select them depends o
 
 The attribute's value is the frame's position relative to the current one, such as `-2` or `1`.
 
-For example, dark drawings on white paper are clearer if they are multiplied, because the white no longer covers the current frame. This also makes the earlier frames stronger than the later ones:
+For example, this makes the earlier frames stronger than the later ones:
 
 ```css
-frame-seq::part(onion-before) { mix-blend-mode: multiply; --frame-seq-onion-opacity: 0.5; }
-frame-seq::part(onion-after) { mix-blend-mode: multiply; --frame-seq-onion-opacity: 0.2; }
+frame-seq::part(onion-before) { --frame-seq-onion-opacity: 0.5; }
+frame-seq::part(onion-after) { --frame-seq-onion-opacity: 0.2; }
 ```
 
-Overlays blend with the other frames, but not with the page behind the element.
+You can also set your own `mix-blend-mode`. Without `onion-background`, overlays blend with the other frames, but not with the page behind the element. With it, your blend mode only applies between overlays on the same side.
 
 
 
