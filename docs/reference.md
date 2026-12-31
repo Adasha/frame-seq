@@ -12,12 +12,15 @@ Boolean attributes are off unless present.
 
 | Attribute | Default | Description |
 |---|---|---|
-| `src` | | A filename pattern containing one number range, or the URL of a sprite sheet, up to 10,000 frames. Its images are used instead of any nested elements. If it isn't valid, a warning is logged and the nested elements are used. See [Filename patterns](frames.md#filename-patterns) and [Sprite sheets](frames.md#sprite-sheets). |
+| `src` | | A filename pattern containing one number range, or the URL of a sprite sheet or video, up to 10,000 frames. Its images are used instead of any nested elements. If it isn't valid, a warning is logged and the nested elements are used. See [Filename patterns](frames.md#filename-patterns), [Sprite sheets](frames.md#sprite-sheets) and [Video](frames.md#video). |
 | `sheet-columns`, `sheet-rows` | `1` | The grid of a sprite sheet. Setting either one makes `src` a sheet. |
 | `sheet-gap`, `sheet-margin` | `0` | The space between the cells of a sprite sheet and around its edge, in image pixels. |
+| `video-fps` | | How many frames to take from each second of a video. Setting this or `video-frames` makes `src` a video. Also the default for `fps`. See [Video](frames.md#video). |
+| `video-frames` | | How many evenly spaced frames to take from a video. Overrides `video-fps`. |
+| `video-start`, `video-end` | start, end | The part of the video to use, in seconds. |
 | `frame-start`, `frame-end` | first, last | The first and last frames of `src` to use, starting from 1. See [Choosing frames](frames.md#choosing-frames). |
 | `frame-step` | `1` | Use every nth frame of `src`. |
-| `fps` | `15` | Playback speed (frames-per-second). Invalid or non-positive values fall back to the default. |
+| `fps` | `15` | Playback speed (frames-per-second). Defaults to `video-fps` if that is in use. Invalid or non-positive values fall back to the default. |
 | `autoplay` | off | Boolean: Begin playback as soon as element is rendered, unless your script has already played, paused or stopped it. |
 | `reverse` | off | Boolean: Playback is in opposite direction. |
 | `pingpong` | off | Boolean: Playback turns around at the end and returns to where it started. Plays there and back once, or continuously with `loop`. Combine with `reverse` to start from the last frame. |
