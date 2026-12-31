@@ -20,6 +20,7 @@ Boolean attributes are off unless present.
 | `loop` | off | Boolean: Playback automatically loops (regardless of direction). |
 | `onion-before`, `onion-after` | `0` | How many of the previous or next frames to show as faded overlays. Without a value they show one, as do invalid values. See [Onion skinning](onion-skinning.md). |
 | `onion-loop` | off | Boolean: With `loop`, overlays carry on past either end from the other. Has no effect with `pingpong`. See [Looping](onion-skinning.md#looping). |
+| `onion-background` | | What the frames are drawn on, `light` or `dark`, so that overlays only show their lines and can be tinted. Other values log a warning and have no effect. See [Backgrounds and tinting](onion-skinning.md#backgrounds-and-tinting). |
 | `width`, `height` | | The size of the element, in pixels (`320`) or as a percentage (`50%`). Frames are scaled to fit. Without either, each frame keeps its own size. See [Frame sizes](frames.md#frame-sizes). |
 | `fit` | `contain` | How images are scaled to the element's size: `contain`, `cover`, `fill`, `none` or `scale-down`, as in CSS [`object-fit`](https://developer.mozilla.org/en-US/docs/Web/CSS/object-fit). |
 | `preload` | off | Boolean: Decodes all frames before playback starts. With `autoplay`, playback begins once the frames are ready. |
@@ -30,7 +31,7 @@ Boolean attributes are off unless present.
 
 ## Properties
 
-All attributes are also expressed as properties. Use `onionBefore`, `onionAfter` and `onionLoop` for the onion skinning settings and `dataset.sorting` for `data-sorting`. Additional properties are:
+All attributes are also expressed as properties. Use `onionBefore`, `onionAfter`, `onionLoop` and `onionBackground` for the onion skinning settings and `dataset.sorting` for `data-sorting`. Additional properties are:
 
 | Property | Type | Read-only | Description |
 |---|---|---|---|

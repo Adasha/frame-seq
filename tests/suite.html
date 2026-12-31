@@ -26,6 +26,7 @@
             figure img { display: block; width: 120px; }
             .multiply::part(onion-before) { mix-blend-mode: multiply; --frame-seq-onion-opacity: 0.5; }
             .multiply::part(onion-after) { mix-blend-mode: multiply; --frame-seq-onion-opacity: 0.2; }
+            .tinted { --frame-seq-onion-tint-before: #c00; --frame-seq-onion-tint-after: #06c; }
             .bar { padding: 0.5rem 1rem; border: 2px solid #333; font: bold 2rem/1 system-ui, sans-serif; background: repeating-linear-gradient(45deg, #fff 0 10px, #eef 10px 20px); }
         </style>
     </head>
@@ -376,6 +377,39 @@
                 <p>The current pose is completely black, and earlier poses are darker than later ones.</p>
                 <div class="live">
                     <frame-seq class="multiply" src="walk/walk[0001-0008].png" width="320" height="320" onion-before="3" onion-after="3"></frame-seq>
+                </div>
+            </section>
+            <section id="onion-tinted">
+                <h3>Tinted, light background</h3>
+                <p>The current pose is completely black, with earlier poses in red and later ones in blue. The paper is pure white.</p>
+                <div class="live">
+                    <frame-seq class="tinted" src="walk/walk[0001-0008].png" width="320" height="320" onion-before="2" onion-after="2" onion-background="light"></frame-seq>
+                </div>
+                <div class="actions">
+                    <button type="button" data-call>prevFrame()</button>
+                    <button type="button" data-call>nextFrame()</button>
+                </div>
+            </section>
+            <section id="onion-tinted-dark">
+                <h3>Tinted, dark background, nested frames</h3>
+                <p>A white 2 on black, with a dim red 1 and blue 3 behind it.</p>
+                <div class="live">
+                    <frame-seq class="tinted" onion-before onion-after onion-background="dark" style="font: bold 6rem/1.2 system-ui, sans-serif; color: #fff">
+                        <div style="background: #000; padding: 0 3rem">1</div>
+                        <div style="background: #000; padding: 0 3rem">2</div>
+                        <div style="background: #000; padding: 0 3rem">3</div>
+                    </frame-seq>
+                </div>
+            </section>
+            <section id="onion-tinted-transparent">
+                <h3>Tinted, transparent frames</h3>
+                <p>A black circle over a red square and a blue triangle, straight onto the yellow, with no white box.</p>
+                <div class="live" style="background: #fe9">
+                    <frame-seq class="tinted" onion-before onion-after onion-background="light">
+                        <svg width="160" height="120" fill="none" stroke="#000" stroke-width="6"><rect x="15" y="25" width="70" height="70"/></svg>
+                        <svg width="160" height="120" fill="none" stroke="#000" stroke-width="6"><circle cx="80" cy="60" r="38"/></svg>
+                        <svg width="160" height="120" fill="none" stroke="#000" stroke-width="6"><path d="M110 20 145 95H75Z"/></svg>
+                    </frame-seq>
                 </div>
             </section>
             <section id="onion-padding">

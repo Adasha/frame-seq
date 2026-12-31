@@ -42,6 +42,15 @@ const FITS = ['contain', 'cover', 'fill', 'none', 'scale-down'];
 
 const DEFAULT_ONION_FRAMES = 1;
 
+/** @typedef {'light' | 'dark'} OnionBackground */
+
+// How overlays combine for each kind of background. The paper is the colour that vanishes when
+// blended, and the tint is drawn over it with the opposite blend mode, colouring only the lines.
+const ONION_BACKGROUNDS = {
+    light: { paper: '#fff', blend: 'multiply', tint: '#000', tintBlend: 'screen' },
+    dark: { paper: '#000', blend: 'screen', tint: '#fff', tintBlend: 'multiply' }
+};
+
 // Places overlays over the current frame, using !important so page styles can't move them.
 // Only the current frame may have the anchor name: Safari freezes if hidden frames have it too.
 // The grid fallback can change the element's layout, and assumes the frame isn't centred.
@@ -81,25 +90,74 @@ const ONION_STYLES = `
 
 /**
  * Styles that fade overlays with distance. The default opacities add up to at most about
- * 1.1 (ln 3), which leaves a third of the current frame showing through.
+ * 1.1 (ln 3), which leaves a third of the current frame showing through. They are doubled
+ * when blending with a background, as only the lines then cover anything.
  * @param {number} before Maximum overlays before the current frame.
  * @param {number} after Maximum overlays after it.
+ * @param {OnionBackground | null} background
  * @returns {string}
  */
-function getOnionFadeStyles(before, after)
+function getOnionFadeStyles(before, after, background)
 {
+    const [nearest, sum] = background ? [0.5, 2.2] : [0.25, 1.1];
     const sides = Math.sign(before) + Math.sign(after);
     const getRule = (fade, strength) => {
         // Approximates the sum of the strengths. Exact for a fade of 1.
         const total = `(${before + after} / (${fade} + 1) + ${sides / 2})`;
         return `::slotted([data-frame-seq-onion][inert]), [part~=frame][data-frame-seq-onion][inert] {
-            opacity: calc(var(--frame-seq-onion-opacity, min(0.25, 1.1 / ${total})) * ${strength}) !important;
+            opacity: calc(var(--frame-seq-onion-opacity, min(${nearest}, ${sum} / ${total})) * ${strength}) !important;
         }`;
     };
     const strength = 'var(--frame-seq-onion-strength, 1)';
     const fade = 'max(0, var(--frame-seq-onion-fade, 1))';
     return `${getRule(1, strength)}
         @supports (opacity: pow(1, 1)) { ${getRule(fade, `pow(${strength}, ${fade})`)} }`;
+}
+
+/**
+ * Styles for the groups that blend and tint each side's overlays. A group covers the current
+ * frame, and its overlays fill it. The element isn't isolated, so that the paper also vanishes
+ * where the current frame is transparent, and nothing has a z-index that could escape it.
+ * @param {OnionBackground} background
+ * @returns {string}
+ */
+function getOnionGroupStyles(background)
+{
+    const { paper, blend, tint, tintBlend } = ONION_BACKGROUNDS[background];
+    return `
+    :host { isolation: auto; }
+    .onion {
+        position: absolute; inset: 0;
+        mix-blend-mode: ${blend};
+        background: ${paper};
+        forced-color-adjust: none;
+        pointer-events: none;
+    }
+    .onion::after {
+        content: ''; position: absolute; inset: 0; z-index: 2;
+        mix-blend-mode: ${tintBlend};
+    }
+    .onion.before::after { background-color: var(--frame-seq-onion-tint-before, ${tint}); }
+    .onion.after::after { background-color: var(--frame-seq-onion-tint-after, ${tint}); }
+    .onion ::slotted([data-frame-seq-onion][inert]), .onion [part~=frame][data-frame-seq-onion][inert] {
+        inset: 0 !important;
+        box-sizing: border-box !important;
+        width: 100% !important; height: 100% !important;
+        min-width: 0 !important; min-height: 0 !important;
+        max-width: none !important; max-height: none !important;
+        margin: 0 !important;
+        mix-blend-mode: ${blend};
+    }
+    @supports (top: anchor(top)) {
+        .onion {
+            position-anchor: --frame-seq-current;
+            inset: auto; top: anchor(top); left: anchor(left);
+            width: anchor-size(width); height: anchor-size(height);
+        }
+    }
+    @supports not (top: anchor(top)) {
+        .onion { grid-area: 1 / 1 / 2 / 2; }
+    }`;
 }
 
 // Fits frames to the element's own size, which page styles can override. Frame sizes are
@@ -239,12 +297,18 @@ function isImageReady(img)
  */
 class HTMLFrameSeqElement extends HTMLElement
 {
-    static observedAttributes = ['autoplay', 'buffer', 'data-sorting', 'firstframe', 'fit', 'fps', 'height', 'loop', 'onion-after', 'onion-before', 'onion-loop', 'pingpong', 'preload', 'reverse', 'src', 'width'];
+    static observedAttributes = ['autoplay', 'buffer', 'data-sorting', 'firstframe', 'fit', 'fps', 'height', 'loop', 'onion-after', 'onion-background', 'onion-before', 'onion-loop', 'pingpong', 'preload', 'reverse', 'src', 'width'];
 
     #slot;
+    // Containers for blended overlays, each with a slot for nested frames.
+    #onionGroups = { before: null, after: null };
+    // The frames in them.
+    #groupedFrames = new Set();
+    // The nested frames at the last slot change, or null before the first.
+    #slottedFrames = null;
     #boxStyles = new CSSStyleSheet();
-    // Maximum overlays on each side of the current frame.
-    #onionReach = { before: 0, after: 0 };
+    // Maximum overlays on each side of the current frame, and the background they blend with.
+    #onionReach = { before: 0, after: 0, background: null };
     // Overlay frames, and whether each was already inert.
     #onionFrames = new Map();
     // The current frame, while overlays are attached to it.
@@ -283,8 +347,19 @@ class HTMLFrameSeqElement extends HTMLElement
         // Children and attributes may not exist yet.
         const shadow = this.attachShadow({ mode: 'open' });
         this.#slot = document.createElement('slot');
-        this.#slot.addEventListener('slotchange', () => this.#onFramesChanged());
+        shadow.addEventListener('slotchange', () => this.#onSlotChange());
         shadow.append(this.#slot);
+        for(const side of Object.keys(this.#onionGroups))
+        {
+            const group = document.createElement('div');
+            group.className = `onion ${side}`;
+            group.hidden = true;
+            const slot = document.createElement('slot');
+            slot.name = `frame-seq-onion-${side}`;
+            group.append(slot);
+            shadow.append(group);
+            this.#onionGroups[side] = group;
+        }
         shadow.adoptedStyleSheets = [this.#boxStyles];
     }
 
@@ -456,6 +531,30 @@ class HTMLFrameSeqElement extends HTMLElement
     set onionLoop(value)
     {
         this.toggleAttribute('onion-loop', Boolean(value));
+    }
+
+    /**
+     * What the frames are drawn on, so that overlays can be blended and tinted: 'light' for dark
+     * lines on a light or transparent background, or 'dark' for the opposite. Null if missing or
+     * invalid, for plain overlays.
+     * @type {OnionBackground | null}
+     */
+    get onionBackground()
+    {
+        const background = this.getAttribute('onion-background')?.trim().toLowerCase();
+        return Object.hasOwn(ONION_BACKGROUNDS, background) ? background : null;
+    }
+
+    set onionBackground(value)
+    {
+        if(value === null)
+        {
+            this.removeAttribute('onion-background');
+        }
+        else
+        {
+            this.setAttribute('onion-background', value);
+        }
     }
 
     get reverse()
@@ -707,6 +806,7 @@ class HTMLFrameSeqElement extends HTMLElement
         this.#stopPlayback();
         this.#cancelRender();
         this.#clearOnionFrames();
+        this.#groupOnionFrames();
     }
 
     attributeChangedCallback(name, oldValue, newValue)
@@ -738,6 +838,17 @@ class HTMLFrameSeqElement extends HTMLElement
             if(newValue?.trim() && !(Number.isFinite(Number(newValue)) && Number(newValue) >= 0))
             {
                 console.warn(`frame-seq: invalid ${name} "${newValue}". Using ${DEFAULT_ONION_FRAMES}.`);
+            }
+            if(this.isConnected)
+            {
+                this.#requestRender();
+            }
+        }
+        else if(name === 'onion-background')
+        {
+            if(newValue !== null && !this.onionBackground)
+            {
+                console.warn(`frame-seq: unknown onion-background "${newValue}". Use "light" or "dark".`);
             }
             if(this.isConnected)
             {
@@ -806,7 +917,17 @@ class HTMLFrameSeqElement extends HTMLElement
     /** @type {Element[]} A new array, safe to reorder. */
     get #unsortedFrames()
     {
-        return this.#srcFrames ? [...this.#srcFrames] : this.#slot.assignedElements();
+        return this.#srcFrames ? [...this.#srcFrames] : this.#getSlottedFrames();
+    }
+
+    /**
+     * The nested frames in page order, including any moved to the slots of the onion groups.
+     * @returns {Element[]}
+     */
+    #getSlottedFrames()
+    {
+        // Children the page has given another slot aren't assigned to one here.
+        return [...this.children].filter(child => child.assignedSlot);
     }
 
     /** @type {FrameSorting} */
@@ -895,8 +1016,11 @@ class HTMLFrameSeqElement extends HTMLElement
         const box = !width && !height && !this.hasAttribute('fit') ? '' : `${BOX_STYLES}
             :host { ${width && `width: ${width};`} ${height && `height: ${height};`} ${ratio} }
             ::slotted(*), [part~=frame] { object-fit: ${this.fit}; }`;
-        const { before, after } = this.#onionReach;
-        this.#boxStyles.replaceSync(before || after ? ONION_STYLES + getOnionFadeStyles(before, after) + box : box);
+        const { before, after, background } = this.#onionReach;
+        const onion = before || after
+            ? ONION_STYLES + getOnionFadeStyles(before, after, background) + (background ? getOnionGroupStyles(background) : '')
+            : '';
+        this.#boxStyles.replaceSync(onion + box);
     }
 
     /**
@@ -921,7 +1045,8 @@ class HTMLFrameSeqElement extends HTMLElement
             return img;
         }) ?? null;
         this.#slot.style.display = urls ? 'none' : '';
-        this.shadowRoot.append(...this.#srcFrames ?? []);
+        // Below the overlays, even if the page positions its frames.
+        this.#slot.after(...this.#srcFrames ?? []);
 
         if(this.#loaded)
         {
@@ -934,6 +1059,17 @@ class HTMLFrameSeqElement extends HTMLElement
         }
         if(this.#initialised)
         {
+            this.#onFramesChanged();
+        }
+    }
+
+    /** Ignores changes made by moving overlays between slots. */
+    #onSlotChange()
+    {
+        const frames = this.#getSlottedFrames();
+        if(frames.length !== this.#slottedFrames?.length || frames.some((frame, i) => frame !== this.#slottedFrames[i]))
+        {
+            this.#slottedFrames = frames;
             this.#onFramesChanged();
         }
     }
@@ -1211,6 +1347,53 @@ class HTMLFrameSeqElement extends HTMLElement
         this.#onionAnchor = null;
     }
 
+    /**
+     * Put blended overlays in the group for their side, and return any other frames from them.
+     * Only moves the frames that need it.
+     * @param {Map<Element, 'before' | 'after'>} [sides] The side each overlay is on.
+     */
+    #groupOnionFrames(sides = new Map())
+    {
+        for(const frame of this.#groupedFrames)
+        {
+            if(sides.has(frame))
+            {
+                continue;
+            }
+            this.#groupedFrames.delete(frame);
+            if(frame.slot.startsWith('frame-seq-onion-'))
+            {
+                frame.removeAttribute('slot');
+            }
+            else if(this.#srcFrames?.includes(frame))
+            {
+                this.#slot.after(frame);
+            }
+        }
+        for(const [frame, side] of sides)
+        {
+            const group = this.#onionGroups[side];
+            const slot = group.querySelector('slot');
+            this.#groupedFrames.add(frame);
+            if(this.#srcFrames)
+            {
+                if(frame.parentNode !== group)
+                {
+                    group.append(frame);
+                }
+            }
+            else if(frame.slot !== slot.name)
+            {
+                frame.slot = slot.name;
+            }
+        }
+        const used = new Set(sides.values());
+        for(const [side, group] of Object.entries(this.#onionGroups))
+        {
+            group.hidden = !used.has(side);
+        }
+    }
+
     #render()
     {
         this.#cancelRender();
@@ -1226,9 +1409,10 @@ class HTMLFrameSeqElement extends HTMLElement
         const most = this.isConnected ? Math.max(0, frames.length - 1) : 0;
         const before = Math.min(this.onionBefore, most);
         const after = Math.min(this.onionAfter, most);
-        if(before !== this.#onionReach.before || after !== this.#onionReach.after)
+        const background = before || after ? this.onionBackground : null;
+        if(before !== this.#onionReach.before || after !== this.#onionReach.after || background !== this.#onionReach.background)
         {
-            this.#onionReach = { before, after };
+            this.#onionReach = { before, after, background };
             this.#applySize();
         }
 
@@ -1240,6 +1424,7 @@ class HTMLFrameSeqElement extends HTMLElement
             this.#onionAnchor = frames[current];
             this.#onionAnchor.toggleAttribute('data-frame-seq-onion-anchor', true);
         }
+        const sides = new Map();
         frames.forEach((frame, i) => {
             let offset = i - current;
             if(wraps)
@@ -1254,9 +1439,14 @@ class HTMLFrameSeqElement extends HTMLElement
             {
                 const reach = offset < 0 ? before : after;
                 this.#addOnionFrame(frame, offset, (reach + 1 - Math.abs(offset)) / reach);
+                if(background)
+                {
+                    sides.set(frame, offset < 0 ? 'before' : 'after');
+                }
             }
             frame.style.display = visible ? '' : 'none';
         });
+        this.#groupOnionFrames(sides);
     }
 }
 
