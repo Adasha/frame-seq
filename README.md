@@ -1,5 +1,5 @@
 # frame-seq
-v1.1.0
+v1.2.0
 
 A declarative, framework-agnostic element for nested image sequences.
 
