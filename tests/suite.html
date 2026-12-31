@@ -136,6 +136,78 @@
             </section>
         </div>
 
+        <h2>Video</h2>
+        <div class="examples" id="video">
+            <section id="video-fps">
+                <h3>Frames per second</h3>
+                <p>Looks the same as the nested images, on white, taking 12 frames from each second of a video. It plays at the same speed without <code>fps</code>.</p>
+                <div class="live">
+                    <frame-seq src="video/walk.mp4" video-fps="12" width="160" height="160" autoplay loop></frame-seq>
+                </div>
+            </section>
+            <section id="video-frames">
+                <h3>Shorthand, evenly spaced</h3>
+                <p>Counts from 1 to 8 and repeats, showing each number once.</p>
+                <div class="live">
+                    <frame-seq src="video/count.mp4[8]" fps="2" autoplay loop></frame-seq>
+                </div>
+            </section>
+            <section id="video-range">
+                <h3>Part of a video</h3>
+                <p>Shows 3, 4, 5 on the left, and 6, 5, 4, 3 on the right.</p>
+                <div class="live">
+                    <frame-seq src="video/count.mp4" video-frames="3" video-start="1" video-end="2.5" width="150" fps="2" autoplay loop></frame-seq>
+                    <frame-seq src="video/count.mp4" video-fps="2" video-start="3" video-end="1" width="150" autoplay loop></frame-seq>
+                </div>
+            </section>
+            <section id="video-fit">
+                <h3>Fit: contain and cover</h3>
+                <p>The whole frame shows on the left. On the right it fills the outline, with its left and right borders cropped. Both outlines are 120 by 160.</p>
+                <div class="live">
+                    <frame-seq src="video/count.mp4[8]" width="120" height="160" fps="2" autoplay loop></frame-seq>
+                    <frame-seq src="video/count.mp4[8]" width="120" height="160" fit="cover" fps="2" autoplay loop></frame-seq>
+                </div>
+            </section>
+            <section id="video-onion">
+                <h3>Tinted onion skins</h3>
+                <p>A dark pose, with the two before it in red and the one after it in blue.</p>
+                <div class="live">
+                    <frame-seq class="tinted" src="video/walk.mp4" video-frames="16" width="160" height="160" onion-before="2" onion-after="1" onion-background="light"></frame-seq>
+                </div>
+            </section>
+            <section id="video-loading">
+                <h3>Loading</h3>
+                <p>After reloading, stays blank until the log shows loaded, then plays from the first pose.</p>
+                <div class="live">
+                    <frame-seq src="video/walk.mp4[16]" fps="12" width="160" height="160" preload autoplay loop></frame-seq>
+                </div>
+                <div class="actions">
+                    <button type="button" data-reload>Reload frames</button>
+                </div>
+                <pre class="log" data-events="loaded play"></pre>
+            </section>
+            <section id="video-long">
+                <h3>More than fits in memory</h3>
+                <p>The number in the picture always matches the counter, up to 120, however you play it. Dragging the scrubber may hold an earlier number until you pause. The log shows any waits.</p>
+                <div class="live">
+                    <frame-seq-player advanced>
+                        <frame-seq src="video/long.mp4" video-fps="12" width="320" height="180" loop></frame-seq>
+                    </frame-seq-player>
+                </div>
+                <pre class="log" data-events="buffering buffered"></pre>
+            </section>
+            <section id="video-missing">
+                <h3>A video that can't be used</h3>
+                <p>Alternates between A and B, with a warning in the console.</p>
+                <div class="live">
+                    <frame-seq class="digits" src="video/missing.mp4" video-fps="12" fps="2" autoplay loop>
+                        <span>A</span>
+                        <span>B</span>
+                    </frame-seq>
+                </div>
+            </section>
+        </div>
+
         <h2>Playback</h2>
         <div class="examples">
             <section id="once">
@@ -576,7 +648,7 @@
                 pauseAll();
             }
 
-            for(const seq of document.querySelectorAll('#onion frame-seq:not([onion-loop])'))
+            for(const seq of document.querySelectorAll('#onion frame-seq:not([onion-loop]), #video-onion frame-seq'))
             {
                 seq.gotoAndPause(Math.ceil(seq.totalFrames / 2));
             }
@@ -600,13 +672,13 @@
                 }
             }
 
-            // Reload the images, bypassing the cache.
+            // Reload the images or video, bypassing the cache.
             for(const button of document.querySelectorAll('[data-reload]'))
             {
                 button.addEventListener('click', () => {
                     const seq = button.closest('section').querySelector('frame-seq');
-                    // Before the grid of a sprite sheet.
-                    seq.src = seq.src.replace(/\.png(\?\d+)?/, `.png?${Date.now()}`);
+                    // Before any shorthand.
+                    seq.src = seq.src.replace(/\.(png|mp4)(\?\d+)?/, `.$1?${Date.now()}`);
                     if(seq.preload)
                     {
                         // Preloading only delays the start, so go back to it.

@@ -131,9 +131,18 @@
     "sheet-columns": 1,
     "sheet-gap": 0,
     "sheet-margin": 0,
-    "sheet-rows": 1
+    "sheet-rows": 1,
+    "video-end": 0,
+    "video-fps": 0.01,
+    "video-frames": 1,
+    "video-start": 0
   };
+  var SRC_DECIMALS = ["video-end", "video-fps", "video-start"];
   function parseSrc(src) {
+    const [, url, frames] = src.match(/^(.+)\[\s*(\d+)\s*\]\s*$/) ?? [];
+    if (Number(frames)) {
+      return { pattern: url, videoFrames: Number(frames) };
+    }
     const match = src.match(/^(.+)\[\s*(\d+)\s*x\s*(\d+)\s*(?:,\s*(\d+)\s*-\s*(\d+)\s*)?\]\s*$/i);
     if (!match) {
       return { pattern: src };
@@ -193,6 +202,404 @@
       canvas.width = canvas.height = 0;
     }
   }
+  var MAX_VIDEO_PIXELS = 64 * 1024 * 1024;
+  var VIDEO_TIME_OFFSET = 1e-3;
+  var VIDEO_DATA_MS = 1500;
+  var VIDEO_STALL_MS = 3e3;
+  var MAX_VIDEO_ATTEMPTS = 4;
+  var VIDEO_PICTURE_MS = 100;
+  function getVideoTimes({ frames, fps, start, end }, duration = Infinity) {
+    let from = Math.min(start, duration);
+    let to = Math.min(end ?? Infinity, duration);
+    if (from === to) {
+      [from, to] = [0, duration];
+    }
+    const length = Math.abs(to - from);
+    const interval = frames ? length / frames : 1 / fps;
+    return {
+      count: frames ?? Math.max(1, Math.ceil(length * fps - 0.5)),
+      getTime: (index) => from + Math.min((index + 0.5) * interval, length) * (to < from ? -1 : 1) + VIDEO_TIME_OFFSET
+    };
+  }
+  var VideoReader = class {
+    #url;
+    // The whole file, if the server can't send parts of it.
+    #blobUrl = null;
+    #video = null;
+    // Stops waiting when the video is closed.
+    #controller = null;
+    // The time of the last picture the browser announced.
+    #pictureTime = 0;
+    // Whether it has announced any but the first, and how many seeks have gone by without one.
+    #hasMoved = false;
+    #missed = 0;
+    /** @param {string} url */
+    constructor(url) {
+      this.#url = url;
+    }
+    /**
+     * Load the video, unless it is already open.
+     * @returns {Promise<{ duration: number, width: number, height: number }>}
+     */
+    async open() {
+      if (!this.#video) {
+        await this.#load(this.#blobUrl ?? this.#url);
+        if (!this.#isSeekable && !this.#blobUrl) {
+          const { signal } = this.#controller;
+          const response = await fetch(this.#url, { signal });
+          const blob = await response.blob();
+          signal.throwIfAborted();
+          this.close();
+          this.#blobUrl = URL.createObjectURL(blob);
+          await this.#load(this.#blobUrl);
+        }
+        if (!this.#isSeekable) {
+          throw new Error("The browser can't seek in it.");
+        }
+      }
+      const { duration, videoWidth: width, videoHeight: height } = this.#video;
+      return { duration, width, height };
+    }
+    /**
+     * Draw the picture at a given time, setting the canvas to its size.
+     * @param {HTMLCanvasElement} canvas
+     * @param {number} time
+     */
+    async draw(canvas, time) {
+      for (let attempt = 0; attempt < MAX_VIDEO_ATTEMPTS; attempt++) {
+        await this.open();
+        if (await this.#seek(time, VIDEO_STALL_MS * 2 ** attempt)) {
+          canvas.width = this.#video.videoWidth;
+          canvas.height = this.#video.videoHeight;
+          canvas.getContext("2d").drawImage(this.#video, 0, 0);
+          return;
+        }
+        this.close();
+      }
+      throw new Error("Seeking took too long.");
+    }
+    /** Free the video. It opens again when needed. */
+    close() {
+      if (this.#video) {
+        this.#controller.abort();
+        this.#video.removeAttribute("src");
+        this.#video.load();
+        this.#video = null;
+      }
+    }
+    /** Free everything, for good. */
+    dispose() {
+      this.close();
+      if (this.#blobUrl) {
+        URL.revokeObjectURL(this.#blobUrl);
+      }
+    }
+    /** Without byte ranges from the server, seeking may do nothing, without an error. */
+    get #isSeekable() {
+      const { seekable, duration } = this.#video;
+      return seekable.length > 0 && seekable.end(seekable.length - 1) >= duration * 0.95;
+    }
+    /** @param {string} url */
+    async #load(url) {
+      const video = document.createElement("video");
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      this.#video = video;
+      this.#controller = new AbortController();
+      this.#pictureTime = 0;
+      video.src = url;
+      await this.#waitFor("loadedmetadata");
+      if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        await this.#waitFor("loadeddata", VIDEO_DATA_MS);
+      }
+      if (video.duration === Infinity) {
+        video.currentTime = 1e7;
+        await this.#waitFor("durationchange", VIDEO_STALL_MS);
+        if (video.seeking) {
+          await this.#waitFor("seeked", VIDEO_STALL_MS);
+        }
+      }
+      if (!(video.duration > 0 && video.duration < Infinity) || !video.videoWidth || !video.videoHeight) {
+        throw new Error("It has no pictures, or no end.");
+      }
+    }
+    /**
+     * Wait for a video event. Rejects if the video fails or is closed.
+     * @param {string} type
+     * @param {number} [limit] In milliseconds, starting again whenever more of the video arrives.
+     * @returns {Promise<boolean>} False if it took too long.
+     */
+    #waitFor(type, limit = Infinity) {
+      const video = this.#video;
+      const { signal } = this.#controller;
+      return new Promise((resolve, reject) => {
+        const listeners = new AbortController();
+        let timer;
+        const finish = (settle, value) => {
+          clearTimeout(timer);
+          listeners.abort();
+          settle(value);
+        };
+        const restart = () => {
+          clearTimeout(timer);
+          if (limit < Infinity) {
+            timer = setTimeout(finish, limit, resolve, false);
+          }
+        };
+        const listen = (target, name, listener) => target.addEventListener(name, listener, { signal: listeners.signal });
+        listen(video, type, () => finish(resolve, true));
+        listen(video, "progress", restart);
+        listen(video, "error", () => finish(reject, new Error(video.error?.message || "It could not be loaded or decoded.")));
+        listen(signal, "abort", () => finish(reject, signal.reason));
+        restart();
+      });
+    }
+    /**
+     * Seek, and wait for the new picture. Safari may finish seeking while it still has the old one.
+     * @param {number} time
+     * @param {number} limit
+     * @returns {Promise<boolean>} False if it got stuck.
+     */
+    async #seek(time, limit) {
+      const video = this.#video;
+      const { signal } = this.#controller;
+      let request;
+      let onPicture;
+      const picture = new Promise((resolve) => {
+        onPicture = resolve;
+      });
+      const listen = () => {
+        request = video.requestVideoFrameCallback?.((now, { mediaTime }) => {
+          const isNew = mediaTime !== this.#pictureTime && mediaTime <= time && mediaTime > time - 0.25;
+          this.#pictureTime = mediaTime;
+          this.#hasMoved ||= mediaTime > 0;
+          if (isNew) {
+            onPicture();
+          } else {
+            listen();
+          }
+        });
+      };
+      listen();
+      video.currentTime = time;
+      const finished = await this.#waitFor("seeked", limit);
+      if (finished) {
+        await Promise.race([picture, new Promise((resolve) => setTimeout(resolve, VIDEO_PICTURE_MS))]);
+        this.#checkMoving();
+      }
+      if (request) {
+        video.cancelVideoFrameCallback(request);
+      }
+      signal.throwIfAborted();
+      return finished;
+    }
+    /** Firefox can't seek in a WebM without an index, but doesn't say so. */
+    #checkMoving() {
+      const canTell = this.#video?.requestVideoFrameCallback && !document.hidden;
+      if (canTell && !this.#hasMoved && ++this.#missed === 3) {
+        console.warn(`frame-seq: the video "${this.#url}" seems to be stuck on its first frame. If it is a recording, it may need converting to add an index.`);
+      }
+    }
+  };
+  var VideoFrames = class {
+    /** @type {HTMLCanvasElement[]} Empty until it is known how many there are. */
+    frames = [];
+    /** How many can be kept at once. */
+    capacity = Infinity;
+    #url;
+    #reader;
+    /** @type {VideoSettings} */
+    #settings;
+    #select;
+    #handlers;
+    // When to take each frame from the video.
+    #times = /* @__PURE__ */ new Map();
+    #drawn = /* @__PURE__ */ new Set();
+    // The frames asked for, most urgent first.
+    #queue = [];
+    #active = false;
+    #running = false;
+    #loaded = false;
+    // Whether the video failed after some frames were drawn.
+    #failed = false;
+    #disposed = false;
+    #preload = null;
+    /**
+     * @param {string} url
+     * @param {VideoSettings} settings
+     * @param {(total: number) => number[]} select Chooses which of the frames to use.
+     * @param {object} handlers
+     * @param {() => void} handlers.onLoad Called when the video has loaded, with any new `frames` in place.
+     * @param {(error: Error) => void} handlers.onFail Called if there will be no frames.
+     * @param {() => Iterable<Element>} handlers.getUpcoming The frames in the order they will be shown.
+     */
+    constructor(url, settings, select, handlers) {
+      this.#url = url;
+      this.#reader = new VideoReader(url);
+      this.#settings = settings;
+      this.#select = select;
+      this.#handlers = handlers;
+      this.#createFrames();
+    }
+    /** The speed that plays the frames at the video's own pace, or null if they are evenly spaced. */
+    get fps() {
+      return this.#settings.fps;
+    }
+    /** @param {Element} frame */
+    isDrawn(frame) {
+      return this.#drawn.has(frame);
+    }
+    /**
+     * Whether there is no need to wait for a frame.
+     * @param {Element} frame
+     */
+    isReady(frame) {
+      return this.#failed || this.#drawn.has(frame);
+    }
+    /**
+     * Replace the frames being asked for.
+     * @param {HTMLCanvasElement[]} frames Most urgent first.
+     */
+    request(frames) {
+      this.#queue = frames;
+      this.#run();
+    }
+    /** Whether every frame is being asked for. */
+    get preloading() {
+      return this.#preload !== null;
+    }
+    /**
+     * Wait for as many frames as can be kept.
+     * @returns {Promise<void>} Also resolves if the video fails or is replaced.
+     */
+    async preload() {
+      if (!this.#preload) {
+        let finish;
+        const finished = new Promise((resolve) => {
+          finish = resolve;
+        });
+        this.#preload = { finished, finish };
+      }
+      this.#checkPreload();
+      await this.#preload?.finished;
+    }
+    /**
+     * Load the video when needed, or free it. Keeps the frames.
+     * @param {boolean} active
+     */
+    setActive(active) {
+      this.#active = active;
+      if (active) {
+        this.#run();
+      } else {
+        this.#reader.close();
+      }
+    }
+    dispose() {
+      this.#disposed = true;
+      this.#active = false;
+      this.#reader.dispose();
+      this.#checkPreload();
+    }
+    /** @param {number} [duration] */
+    #createFrames(duration) {
+      const { count, getTime } = getVideoTimes(this.#settings, duration);
+      if (count === Infinity || duration === void 0 && count > MAX_SRC_FRAMES) {
+        return;
+      }
+      if (count > MAX_SRC_FRAMES) {
+        throw new Error(`It has more than ${MAX_SRC_FRAMES} frames at this video-fps.`);
+      }
+      const chosen = this.#select(count);
+      if (chosen.length !== this.frames.length) {
+        this.frames = chosen.map(() => {
+          const canvas = document.createElement("canvas");
+          canvas.width = canvas.height = 0;
+          return canvas;
+        });
+      }
+      this.#times = new Map(this.frames.map((frame, i) => [frame, getTime(chosen[i])]));
+    }
+    /** Draw the frames asked for, one at a time. */
+    async #run() {
+      if (this.#running || !this.#active || this.#failed) {
+        return;
+      }
+      this.#running = true;
+      await null;
+      try {
+        while (this.#active && await this.#drawNext()) ;
+      } catch (error) {
+        if (this.#active && error.name !== "AbortError") {
+          this.#fail(error);
+        }
+      }
+      this.#running = false;
+      if (this.#active && (!this.#loaded || this.#queue.some((frame) => !this.#drawn.has(frame)))) {
+        this.#run();
+      }
+    }
+    /** @returns {Promise<boolean>} Whether there may be more to do. */
+    async #drawNext() {
+      if (!this.#loaded) {
+        const { duration, width, height } = await this.#reader.open();
+        if (!this.#active) {
+          return false;
+        }
+        this.#loaded = true;
+        this.capacity = Math.max(1, Math.floor(MAX_VIDEO_PIXELS / (width * height)));
+        this.#createFrames(duration);
+        this.#handlers.onLoad();
+        return true;
+      }
+      const frame = this.#queue.find((frame2) => !this.#drawn.has(frame2));
+      if (!frame) {
+        return false;
+      }
+      this.#makeRoom();
+      await this.#reader.draw(frame, this.#times.get(frame));
+      if (!this.#disposed) {
+        this.#drawn.add(frame);
+        this.#checkPreload();
+        if (this.#drawn.size === this.frames.length) {
+          this.#reader.close();
+        }
+      }
+      return true;
+    }
+    /** Free the frames that won't be shown for longest, if there is no memory for another. */
+    #makeRoom() {
+      if (this.#drawn.size < this.capacity) {
+        return;
+      }
+      const order = new Map([...this.#handlers.getUpcoming()].map((frame, i) => [frame, i]));
+      const getOrder = (frame) => order.get(frame) ?? Infinity;
+      const spare = [...this.#drawn].filter((frame) => !this.#queue.includes(frame)).sort((a, b) => getOrder(a) === getOrder(b) ? 0 : getOrder(b) - getOrder(a));
+      for (const frame of spare.slice(0, this.#drawn.size - this.capacity + 1)) {
+        this.#drawn.delete(frame);
+        clearCell(frame);
+      }
+    }
+    #checkPreload() {
+      const isLoaded = this.#loaded && this.#drawn.size >= Math.min(this.frames.length, this.capacity);
+      if (this.#preload && (isLoaded || this.#failed || this.#disposed)) {
+        this.#preload.finish();
+        this.#preload = null;
+      }
+    }
+    /** @param {Error} error */
+    #fail(error) {
+      if (!this.#drawn.size) {
+        this.#handlers.onFail(error);
+        return;
+      }
+      this.#failed = true;
+      this.#reader.dispose();
+      this.#checkPreload();
+      console.warn(`frame-seq: could not take any more frames from the video "${this.#url}". ${error.message}`);
+    }
+  };
   function getFrameFilename(frame) {
     const src = getFrameImages(frame)[0]?.getAttribute("src")?.trim() ?? "";
     return /^(data|blob):/i.test(src) ? "" : src.split(/[?#]/)[0].split("/").pop();
@@ -262,6 +669,10 @@
     #srcKey = null;
     // The sprite sheets in use, by URL.
     #sheets = /* @__PURE__ */ new Map();
+    /** @type {VideoFrames | null} The frames of the video in use. */
+    #video = null;
+    // The video frame that was last current.
+    #lastVideoFrame = null;
     constructor() {
       super();
       const shadow = this.attachShadow({ mode: "open" });
@@ -308,18 +719,16 @@
      * @type {number}
      */
     get totalFrames() {
-      return this.#unsortedFrames.length;
+      return (this.#srcFrames ?? this.#getSlottedFrames()).length;
     }
     /**
-     * Playback speed in frames per second. Defaults to 15 if missing or invalid.
+     * Playback speed in frames per second. If missing or invalid, defaults to `videoFps` if
+     * that is in use, or otherwise 15.
      * @type {number}
      */
     get fps() {
-      if (!this.hasAttribute("fps")) {
-        return DEFAULT_FPS;
-      }
       const fps = Number(this.getAttribute("fps"));
-      return Number.isFinite(fps) && fps > 0 ? fps : DEFAULT_FPS;
+      return Number.isFinite(fps) && fps > 0 ? fps : this.#video?.fps ?? DEFAULT_FPS;
     }
     set fps(value) {
       this.setAttribute("fps", value);
@@ -349,7 +758,8 @@
     }
     /**
      * The pattern for a numbered image sequence, e.g. `walk[0001-0008].png`, or the URL of a
-     * sprite sheet, with its grid in `sheetColumns` and `sheetRows` or as in `walk.png[4x2]`.
+     * sprite sheet, with its grid in `sheetColumns` and `sheetRows` or as in `walk.png[4x2]`, or
+     * the URL of a video, with `videoFps`, or `videoFrames` or as in `walk.mp4[8]`.
      * While it is valid, its frames are used instead of the child elements.
      * @type {string | null}
      */
@@ -400,6 +810,48 @@
       this.setAttribute("sheet-margin", value);
     }
     /**
+     * How many frames to take from each second of a video, or null. Setting this or `videoFrames`
+     * makes `src` a video. Has no effect with `videoFrames`.
+     * @type {number | null}
+     */
+    get videoFps() {
+      return this.#getSrcSettings().videoFps;
+    }
+    set videoFps(value) {
+      this.#setOptional("video-fps", value);
+    }
+    /**
+     * How many evenly spaced frames to take from a video, or null.
+     * @type {number | null}
+     */
+    get videoFrames() {
+      return this.#getSrcSettings().videoFrames;
+    }
+    set videoFrames(value) {
+      this.#setOptional("video-frames", value);
+    }
+    /**
+     * Where to start taking frames from a video, in seconds.
+     * @type {number}
+     */
+    get videoStart() {
+      return this.#getSrcSettings().videoStart;
+    }
+    set videoStart(value) {
+      this.setAttribute("video-start", value);
+    }
+    /**
+     * Where to stop taking frames from a video, in seconds, or null for its end. If it is before
+     * `videoStart`, the frames count down.
+     * @type {number | null}
+     */
+    get videoEnd() {
+      return this.#getSrcSettings().videoEnd;
+    }
+    set videoEnd(value) {
+      this.#setOptional("video-end", value);
+    }
+    /**
      * The first frame of `src` to use, starting at 1. Frames are then renumbered from 1.
      * @type {number}
      */
@@ -418,11 +870,7 @@
       return this.#getSrcSettings().end;
     }
     set frameEnd(value) {
-      if (value === null) {
-        this.removeAttribute("frame-end");
-      } else {
-        this.setAttribute("frame-end", value);
-      }
+      this.#setOptional("frame-end", value);
     }
     /**
      * Use every nth frame of `src`.
@@ -488,11 +936,7 @@
       return Object.hasOwn(ONION_BACKGROUNDS, background) ? background : null;
     }
     set onionBackground(value) {
-      if (value === null) {
-        this.removeAttribute("onion-background");
-      } else {
-        this.setAttribute("onion-background", value);
-      }
+      this.#setOptional("onion-background", value);
     }
     get reverse() {
       return this.hasAttribute("reverse");
@@ -579,7 +1023,7 @@
           this.#returning = false;
           this.#seek(this.#startFrame);
         }
-        this.#atStart = false;
+        this.#atStart &&= this.#isAwaitingFrames;
         this.#startPlayback();
       }
       this.#setState("playing");
@@ -639,6 +1083,7 @@
     }
     // LIFECYCLE
     connectedCallback() {
+      this.#video?.setActive(true);
       if (this.#initialised) {
         if (this.playing) {
           this.#startPlayback();
@@ -669,11 +1114,16 @@
       this.#cancelRender();
       this.#clearOnionFrames();
       this.#groupOnionFrames();
+      queueMicrotask(() => {
+        if (!this.isConnected) {
+          this.#video?.setActive(false);
+        }
+      });
     }
     attributeChangedCallback(name, oldValue, newValue) {
       if (name === "fps") {
         if (newValue !== null && !(Number(newValue) > 0)) {
-          console.warn(`frame-seq: invalid fps "${newValue}". Using ${DEFAULT_FPS}.`);
+          console.warn(`frame-seq: invalid fps "${newValue}". Using ${this.fps}.`);
         }
         if (this.playing) {
           this.#startPlayback();
@@ -719,7 +1169,7 @@
         this.#applySrc();
       } else if (Object.hasOwn(SRC_NUMBERS, name)) {
         if (newValue !== null && this.#getSrcNumber(name) === null) {
-          console.warn(`frame-seq: invalid ${name} "${newValue}". Use a whole number, at least ${SRC_NUMBERS[name]}.`);
+          console.warn(`frame-seq: invalid ${name} "${newValue}". Use a ${SRC_DECIMALS.includes(name) ? "" : "whole "}number, at least ${SRC_NUMBERS[name]}.`);
         }
         this.#applySrc();
       }
@@ -729,6 +1179,18 @@
       this.#emitStateChanged();
     }
     // INTERNALS
+    /**
+     * Set an attribute, or remove it if the value is null.
+     * @param {string} name
+     * @param {*} value
+     */
+    #setOptional(name, value) {
+      if (value === null) {
+        this.removeAttribute(name);
+      } else {
+        this.setAttribute(name, value);
+      }
+    }
     /**
      * The frames in playback order.
      * @type {Element[]}
@@ -825,16 +1287,23 @@
      */
     #getSrcNumber(name) {
       const value = this.getAttribute(name)?.trim() ?? "";
-      return /^\d+$/.test(value) && Number(value) >= SRC_NUMBERS[name] ? Number(value) : null;
+      const format = SRC_DECIMALS.includes(name) ? /^(\d+\.?\d*|\.\d+)$/ : /^\d+$/;
+      return format.test(value) && Number(value) >= SRC_NUMBERS[name] ? Number(value) : null;
     }
     /** What 'src' and the attributes that go with it describe. Attributes override the shorthand. */
     #getSrcSettings() {
       const shorthand = parseSrc(this.src ?? "");
       const columns = this.#getSrcNumber("sheet-columns") ?? shorthand.columns;
       const rows = this.#getSrcNumber("sheet-rows") ?? shorthand.rows;
+      const videoFps = this.#getSrcNumber("video-fps");
+      const videoFrames = this.#getSrcNumber("video-frames") ?? (videoFps ? null : shorthand.videoFrames ?? null);
       return {
         pattern: shorthand.pattern,
         isSheet: (columns ?? rows) !== void 0,
+        videoFps,
+        videoFrames,
+        videoStart: this.#getSrcNumber("video-start") ?? 0,
+        videoEnd: this.#getSrcNumber("video-end"),
         columns: columns ?? 1,
         rows: rows ?? 1,
         gap: this.#getSrcNumber("sheet-gap") ?? 0,
@@ -852,16 +1321,14 @@
         return;
       }
       this.#srcKey = key;
-      this.#srcFrames?.forEach((frame) => frame.remove());
       const oldSheets = this.#sheets;
       this.#sheets = /* @__PURE__ */ new Map();
-      this.#srcFrames = key && this.#createSrcFrames(settings, oldSheets);
-      this.#srcFrames?.forEach((frame) => {
-        frame.part = "frame";
-        frame.style.display = "none";
-      });
-      this.#slot.style.display = this.#srcFrames ? "none" : "";
-      this.#slot.after(...this.#srcFrames ?? []);
+      this.#video?.dispose();
+      this.#video = null;
+      this.#setSrcFrames(key && this.#createSrcFrames(settings, oldSheets));
+      if (this.isConnected) {
+        this.#video?.setActive(true);
+      }
       if (this.#loaded) {
         this.#loaded = false;
         this.#preloading = null;
@@ -873,23 +1340,42 @@
         this.#onFramesChanged();
       }
     }
+    /** @param {(HTMLImageElement | HTMLCanvasElement)[] | null} frames Null to use the child elements. */
+    #setSrcFrames(frames) {
+      this.#srcFrames?.forEach((frame) => frame.remove());
+      this.#srcFrames = frames;
+      this.#lastVideoFrame = null;
+      frames?.forEach((frame) => {
+        frame.part = "frame";
+        frame.style.display = "none";
+      });
+      this.#slot.style.display = frames ? "none" : "";
+      this.#slot.after(...frames ?? []);
+    }
     /**
      * @param {object} settings From #getSrcSettings().
      * @param {Map<string, HTMLImageElement>} oldSheets Reused if only the grid has changed.
      * @returns {(HTMLImageElement | HTMLCanvasElement)[] | null} Null if they aren't usable.
      */
-    #createSrcFrames({ pattern, isSheet, start, end, step, ...grid }, oldSheets) {
+    #createSrcFrames({ pattern, isSheet, videoFps, videoFrames, videoStart, videoEnd, start, end, step, ...grid }, oldSheets) {
       const hasRange = /\[\d+-\d+\]/.test(pattern);
+      if (videoFps || videoFrames) {
+        if (!isSheet && !hasRange && (videoFrames ?? 1) <= MAX_SRC_FRAMES) {
+          return this.#createVideoFrames(pattern, { videoFps, videoFrames, videoStart, videoEnd, start, end, step });
+        }
+        if (isSheet) {
+          this.#warnAboutSrc(`src "${this.src}" can't be both a sprite sheet and a video. Using it as a sheet.`);
+        }
+      }
       const urls = isSheet && !hasRange ? [pattern] : expandSrc(pattern);
       const cells = isSheet ? grid.columns * grid.rows : 1;
       const total = (urls?.length ?? 0) * cells;
-      if (!total || total > MAX_SRC_FRAMES) {
-        this.#warnAboutSrc(`src "${this.src}" needs one number range, e.g. "walk[0001-0008].png", or the grid of a sprite sheet, e.g. sheet-columns="4" sheet-rows="2", with up to ${MAX_SRC_FRAMES} frames. Using child elements.`);
+      const isVideo = !isSheet && (videoFps || videoFrames);
+      if (!total || total > MAX_SRC_FRAMES || isVideo) {
+        this.#warnAboutSrc(`src "${this.src}" needs one number range, e.g. "walk[0001-0008].png", the grid of a sprite sheet, e.g. sheet-columns="4" sheet-rows="2", or the frames to take from one video, e.g. video-fps="12", with up to ${MAX_SRC_FRAMES} frames. Using child elements.`);
         return null;
       }
-      if ([start, end ?? total].some((frame) => frame < 1 || frame > total)) {
-        this.#warnAboutSrc(`the first or last frame to use is out of range, as src "${this.src}" has ${total} frames. Closest value used.`);
-      }
+      this.#checkFrameRange(total, start, end);
       return selectFrames(total, start, end ?? total, step).map((i) => {
         const url = urls[Math.floor(i / cells)];
         if (!isSheet) {
@@ -913,6 +1399,117 @@
         sheetCells.set(canvas, { sheet: this.#sheets.get(url), grid, index: i % cells });
         return canvas;
       });
+    }
+    /** Warn if 'frame-start' or 'frame-end' is beyond the frames there are. */
+    #checkFrameRange(total, start, end) {
+      if ([start, end ?? total].some((frame) => frame < 1 || frame > total)) {
+        this.#warnAboutSrc(`the first or last frame to use is out of range, as src "${this.src}" has ${total} frames. Closest value used.`);
+      }
+    }
+    /**
+     * Prepare to take frames from a video.
+     * @param {string} url
+     * @param {object} settings From #getSrcSettings().
+     * @returns {HTMLCanvasElement[]} Empty if their number depends on the video.
+     */
+    #createVideoFrames(url, { videoFps, videoFrames, videoStart, videoEnd, start, end, step }) {
+      if (videoFps && videoFrames) {
+        this.#warnAboutSrc("video-fps has no effect with video-frames.");
+      }
+      const settings = {
+        frames: videoFrames,
+        fps: videoFrames ? null : videoFps,
+        start: videoStart,
+        end: videoEnd
+      };
+      let total = 0;
+      const select = (count) => {
+        if (count !== total) {
+          total = count;
+          this.#checkFrameRange(count, start, end);
+        }
+        return selectFrames(count, start, end ?? count, step);
+      };
+      const video = new VideoFrames(url, settings, select, {
+        onLoad: () => this.#onVideoLoad(),
+        onFail: (error) => this.#onVideoFail(url, error),
+        getUpcoming: () => this.#getUpcomingFrames()
+      });
+      this.#video = video;
+      return video.frames;
+    }
+    /** Use the frames of a video that has loaded, if they weren't known already. */
+    #onVideoLoad() {
+      if (this.#srcFrames === this.#video.frames) {
+        this.#requestVideoFrames();
+        return;
+      }
+      this.#setSrcFrames(this.#video.frames);
+      if (this.#atStart) {
+        this.#seek(this.#startFrame);
+        this.#atStart = !this.playing;
+      }
+      this.#onFramesChanged();
+      this.#emitStateChanged();
+    }
+    /**
+     * Use the child elements instead of a video.
+     * @param {string} url
+     * @param {Error} error
+     */
+    #onVideoFail(url, error) {
+      console.warn(`frame-seq: could not take frames from the video "${url}". Using child elements. ${error.message}`);
+      this.#video.dispose();
+      this.#video = null;
+      this.#setSrcFrames(null);
+      this.#onFramesChanged();
+      this.#emitStateChanged();
+    }
+    /** Whether the number of frames isn't known yet. */
+    get #isAwaitingFrames() {
+      return this.#video !== null && !this.#video.frames.length;
+    }
+    /**
+     * The video frames that are showing, starting with the current one.
+     * @returns {HTMLCanvasElement[]}
+     */
+    #getVisibleFrames() {
+      const getDistance = (frame) => Math.abs(frame.getAttribute("data-frame-seq-onion"));
+      const overlays = [...this.#onionFrames.keys()].sort((a, b) => getDistance(a) - getDistance(b));
+      return [this.#frames[this.#currentFrame - 1], ...overlays];
+    }
+    /** Ask for the video frames that are showing, will be soon, or are being preloaded. */
+    #requestVideoFrames() {
+      if (!this.#video || this.#isAwaitingFrames) {
+        return;
+      }
+      const visible = this.#getVisibleFrames();
+      const frames = new Set(visible);
+      if (this.#video.preloading) {
+        [...this.#getUpcomingFrames(), ...this.#frames].forEach((frame) => frames.add(frame));
+      } else if (this.#playbackRequest !== null) {
+        this.#getUpcomingFrames(this.buffer || DEFAULT_BUFFER).forEach((frame) => frames.add(frame));
+      }
+      this.#video.request([...frames].slice(0, Math.max(visible.length + 1, this.#video.capacity)));
+    }
+    /**
+     * Keep showing the last picture until the current video frame has been drawn.
+     * @param {HTMLCanvasElement} frame
+     */
+    #holdVideoPicture(frame) {
+      const last = this.#lastVideoFrame;
+      this.#lastVideoFrame = frame;
+      if (!last || last === frame) {
+        return;
+      }
+      if (last.width && !this.#video.isDrawn(frame)) {
+        frame.width = last.width;
+        frame.height = last.height;
+        frame.getContext("2d").drawImage(last, 0, 0);
+      }
+      if (!this.#video.isDrawn(last)) {
+        clearCell(last);
+      }
     }
     /**
      * Log a warning, unless 'src' or an attribute that goes with it changes first. Scripts can
@@ -988,7 +1585,13 @@
         let srcFrames;
         do {
           srcFrames = this.#srcFrames;
-          await Promise.all([...new Set(this.#frames.flatMap(getFrameImages))].map(decodeImage));
+          if (this.#video) {
+            const preload = this.#video.preload();
+            this.#requestVideoFrames();
+            await preload;
+          } else {
+            await Promise.all([...new Set(this.#frames.flatMap(getFrameImages))].map(decodeImage));
+          }
         } while (srcFrames !== this.#srcFrames);
         this.#loaded = true;
         this.dispatchEvent(new Event("loaded"));
@@ -996,11 +1599,11 @@
       return this.#preloading;
     }
     /**
-     * The images of the upcoming frames, in playback order.
-     * @param {number} count How many frames to look ahead.
-     * @returns {HTMLImageElement[]}
+     * The upcoming frames, in playback order.
+     * @param {number} [count] How many frames to look ahead.
+     * @returns {Element[]}
      */
-    #getUpcomingImages(count) {
+    #getUpcomingFrames(count = Infinity) {
       const frames = this.#frames;
       const upcoming = /* @__PURE__ */ new Set();
       let position = { frame: this.#currentFrame, returning: this.#returning };
@@ -1011,10 +1614,22 @@
         }
         upcoming.add(frames[position.frame - 1]);
       }
-      return [...upcoming].flatMap(getFrameImages);
+      return [...upcoming];
+    }
+    /**
+     * The images of the upcoming frames, in playback order.
+     * @param {number} count How many frames to look ahead.
+     * @returns {HTMLImageElement[]}
+     */
+    #getUpcomingImages(count) {
+      return this.#getUpcomingFrames(count).flatMap(getFrameImages);
     }
     /** Start decoding any upcoming images that are not already in the buffer. */
     #fillBuffer() {
+      if (this.#video) {
+        this.#requestVideoFrames();
+        return;
+      }
       const images = new Set(this.#getUpcomingImages(this.buffer));
       for (const img of images) {
         if (!this.#bufferedImages.has(img)) {
@@ -1029,8 +1644,16 @@
      * @returns {boolean}
      */
     #needsToWait() {
+      if (this.#isAwaitingFrames) {
+        return true;
+      }
       this.#fillBuffer();
       const count = this.#buffering ? this.buffer : Math.min(1, this.buffer);
+      if (this.#video && count) {
+        const visible = this.#getVisibleFrames();
+        const upcoming = this.#getUpcomingFrames(Math.min(count, Math.max(1, this.#video.capacity - visible.length)));
+        return ![visible[0], ...upcoming].every((frame) => this.#video.isReady(frame));
+      }
       return !this.#getUpcomingImages(count).every(isImageReady);
     }
     #startPlayback() {
@@ -1063,6 +1686,9 @@
       while (this.#elapsed >= interval && this.#playbackRequest !== null) {
         if (this.#needsToWait() !== this.#buffering) {
           this.#buffering = !this.#buffering;
+          if (!this.#buffering && this.#video) {
+            this.#elapsed = 0;
+          }
           this.#emit(this.#buffering ? PlaybackEvent.BUFFERING : PlaybackEvent.BUFFERED);
           continue;
         }
@@ -1252,6 +1878,10 @@
         frame.style.display = visible ? "" : "none";
       });
       this.#drawCells();
+      if (this.#video && total) {
+        this.#holdVideoPicture(frames[current]);
+        this.#requestVideoFrames();
+      }
       this.#groupOnionFrames(sides);
     }
   };
