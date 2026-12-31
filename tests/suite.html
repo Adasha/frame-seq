@@ -84,6 +84,58 @@
             </section>
         </div>
 
+        <h2>Sprite sheets</h2>
+        <div class="examples" id="sheets">
+            <section id="sheet">
+                <h3>One sheet</h3>
+                <p>Looks the same as the nested images, from a single image of 4 by 2 poses.</p>
+                <div class="live">
+                    <frame-seq src="sheets/walk.png" sheet-columns="4" sheet-rows="2" fps="12" autoplay loop></frame-seq>
+                </div>
+            </section>
+            <section id="sheet-shorthand">
+                <h3>Shorthand, over two sheets</h3>
+                <p>Looks the same again, with the last four poses from a second image.</p>
+                <div class="live">
+                    <frame-seq src="sheets/walk[1-2].png[2x2]" fps="12" autoplay loop></frame-seq>
+                </div>
+            </section>
+            <section id="sheet-spaced">
+                <h3>Gaps, a margin and an empty cell</h3>
+                <p>Counts from 1 to 7 in a thin black border. You should never see pink or a cross.</p>
+                <div class="live">
+                    <frame-seq src="sheets/spaced.png" sheet-columns="4" sheet-rows="2" sheet-gap="6" sheet-margin="3" frame-end="7" fps="2" autoplay loop></frame-seq>
+                </div>
+            </section>
+            <section id="sheet-range">
+                <h3>Part of a sheet</h3>
+                <p>Shows 5, 6, 7 on the left, and 7, 5, 3, 1 on the right.</p>
+                <div class="live">
+                    <frame-seq src="sheets/spaced.png[4x2, 5-7]" sheet-gap="6" sheet-margin="3" fps="2" autoplay loop></frame-seq>
+                    <frame-seq src="sheets/spaced.png[4x2, 7-1]" sheet-gap="6" sheet-margin="3" frame-step="2" fps="2" autoplay loop></frame-seq>
+                </div>
+            </section>
+            <section id="sheet-fit">
+                <h3>Fit: contain and cover</h3>
+                <p>The whole frame shows on the left. On the right it fills the outline, with its left and right borders cropped. Both outlines are 120 by 160.</p>
+                <div class="live">
+                    <frame-seq src="sheets/spaced.png[4x2, 1-7]" sheet-gap="6" sheet-margin="3" width="120" height="160" fps="2" autoplay loop></frame-seq>
+                    <frame-seq src="sheets/spaced.png[4x2, 1-7]" sheet-gap="6" sheet-margin="3" width="120" height="160" fit="cover" fps="2" autoplay loop></frame-seq>
+                </div>
+            </section>
+            <section id="sheet-loading">
+                <h3>Loading</h3>
+                <p>After reloading, stays blank until the log shows loaded, then plays from the first pose.</p>
+                <div class="live">
+                    <frame-seq src="sheets/walk.png[4x2]" fps="12" width="160" height="160" preload autoplay loop></frame-seq>
+                </div>
+                <div class="actions">
+                    <button type="button" data-reload>Reload frames</button>
+                </div>
+                <pre class="log" data-events="loaded play"></pre>
+            </section>
+        </div>
+
         <h2>Playback</h2>
         <div class="examples">
             <section id="once">
@@ -390,6 +442,14 @@
                     <button type="button" data-call>nextFrame()</button>
                 </div>
             </section>
+            <section id="onion-sheet">
+                <h3>Sprite sheet</h3>
+                <p>The first has plain faded poses. The second has earlier poses in red and later ones in blue, on pure white.</p>
+                <div class="live">
+                    <frame-seq src="sheets/walk.png[4x2]" onion-before="2" onion-after></frame-seq>
+                    <frame-seq class="tinted" src="sheets/walk.png[4x2]" width="160" height="160" onion-before="2" onion-after="2" onion-background="light"></frame-seq>
+                </div>
+            </section>
             <section id="onion-tinted-dark">
                 <h3>Tinted, dark background, nested frames</h3>
                 <p>A white 2 on black, with a dim red 1 and blue 3 behind it.</p>
@@ -545,7 +605,8 @@
             {
                 button.addEventListener('click', () => {
                     const seq = button.closest('section').querySelector('frame-seq');
-                    seq.src = `walk/walk[0001-0008].png?${Date.now()}`;
+                    // Before the grid of a sprite sheet.
+                    seq.src = seq.src.replace(/\.png(\?\d+)?/, `.png?${Date.now()}`);
                     if(seq.preload)
                     {
                         // Preloading only delays the start, so go back to it.
