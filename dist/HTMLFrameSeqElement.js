@@ -624,7 +624,7 @@ function isImageReady(img) {
   return !img.decode || img.complete && decodedImages.has(img);
 }
 class HTMLFrameSeqElement extends HTMLElement {
-  static observedAttributes = ["autoplay", "buffer", "data-sorting", "firstframe", "fit", "fps", "height", "loop", "onion-after", "onion-background", "onion-before", "onion-loop", "pingpong", "preload", "reverse", "src", "width", ...Object.keys(SRC_NUMBERS)];
+  static observedAttributes = ["autoplay", "buffer", "data-sorting", "fit", "fps", "height", "loop", "onion-after", "onion-background", "onion-before", "onion-loop", "pingpong", "preload", "reverse", "src", "width", ...Object.keys(SRC_NUMBERS)];
   #slot;
   // Containers for blended overlays, each with a slot for nested frames.
   #onionGroups = { before: null, after: null };
