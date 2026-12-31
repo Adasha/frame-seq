@@ -1,0 +1,338 @@
+{
+  "$schema": "https://raw.githubusercontent.com/JetBrains/web-types/master/schema/web-types.json",
+  "name": "frame-seq",
+  "version": "1.1.0",
+  "js-types-syntax": "typescript",
+  "description-markup": "markdown",
+  "contributions": {
+    "html": {
+      "elements": [
+        {
+          "name": "frame-seq",
+          "description": "Plays images or other elements in sequence, like a flipbook. The frames are nested inside it or come from `src`.",
+          "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/reference.md",
+          "attributes": [
+            {
+              "name": "src",
+              "description": "Where the frames come from, instead of nested elements: a numbered image sequence such as `walk[0001-0008].png`, or the URL of a sprite sheet or video. For a sheet, also set `sheet-columns` or `sheet-rows`. For a video, also set `video-fps` or `video-frames`.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#filename-patterns",
+              "value": {
+                "type": "string",
+                "required": true
+              }
+            },
+            {
+              "name": "sheet-columns",
+              "description": "The number of columns in a sprite sheet. Setting this or `sheet-rows` makes `src` a sheet.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#sprite-sheets",
+              "value": {
+                "type": "number",
+                "required": true,
+                "default": "1"
+              }
+            },
+            {
+              "name": "sheet-rows",
+              "description": "The number of rows in a sprite sheet. Setting this or `sheet-columns` makes `src` a sheet.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#sprite-sheets",
+              "value": {
+                "type": "number",
+                "required": true,
+                "default": "1"
+              }
+            },
+            {
+              "name": "sheet-gap",
+              "description": "The space between the cells of a sprite sheet, in image pixels.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#sprite-sheets",
+              "value": {
+                "type": "number",
+                "required": true,
+                "default": "0"
+              }
+            },
+            {
+              "name": "sheet-margin",
+              "description": "The space around the edge of a sprite sheet, in image pixels.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#sprite-sheets",
+              "value": {
+                "type": "number",
+                "required": true,
+                "default": "0"
+              }
+            },
+            {
+              "name": "video-fps",
+              "description": "How many frames to take from each second of a video. Setting this or `video-frames` makes `src` a video. Also the default for `fps`.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#video",
+              "value": {
+                "type": "number",
+                "required": true
+              }
+            },
+            {
+              "name": "video-frames",
+              "description": "How many evenly spaced frames to take from a video. Setting this or `video-fps` makes `src` a video. Overrides `video-fps`.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#video",
+              "value": {
+                "type": "number",
+                "required": true
+              }
+            },
+            {
+              "name": "video-start",
+              "description": "Where to start taking frames from a video, in seconds.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#video",
+              "value": {
+                "type": "number",
+                "required": true,
+                "default": "0"
+              }
+            },
+            {
+              "name": "video-end",
+              "description": "Where to stop taking frames from a video, in seconds. Uses the rest of the video if not set. If it is before `video-start`, the frames count down.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#video",
+              "value": {
+                "type": "number",
+                "required": true
+              }
+            },
+            {
+              "name": "frame-start",
+              "description": "The first frame of `src` to use, starting from 1. Has no effect on nested frames.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#choosing-frames",
+              "value": {
+                "type": "number",
+                "required": true,
+                "default": "1"
+              }
+            },
+            {
+              "name": "frame-end",
+              "description": "The last frame of `src` to use. Uses all the rest if not set. If it is before `frame-start`, the frames count down. Has no effect on nested frames.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#choosing-frames",
+              "value": {
+                "type": "number",
+                "required": true
+              }
+            },
+            {
+              "name": "frame-step",
+              "description": "Use every nth frame of `src`, such as `2` for every other one. Has no effect on nested frames.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#choosing-frames",
+              "value": {
+                "type": "number",
+                "required": true,
+                "default": "1"
+              }
+            },
+            {
+              "name": "fps",
+              "description": "Playback speed, in frames per second. For a video, defaults to `video-fps` if that is in use.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/reference.md#attributes",
+              "value": {
+                "type": "number",
+                "required": true,
+                "default": "15"
+              }
+            },
+            {
+              "name": "autoplay",
+              "description": "Starts playing as soon as the element is on the page.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/reference.md#attributes",
+              "value": {
+                "type": "boolean",
+                "required": false
+              }
+            },
+            {
+              "name": "reverse",
+              "description": "Plays in the opposite direction.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/reference.md#attributes",
+              "value": {
+                "type": "boolean",
+                "required": false
+              }
+            },
+            {
+              "name": "pingpong",
+              "description": "Turns around at the end and plays back to the start, once or continuously with `loop`.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/reference.md#attributes",
+              "value": {
+                "type": "boolean",
+                "required": false
+              }
+            },
+            {
+              "name": "loop",
+              "description": "Repeats the animation continuously.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/reference.md#attributes",
+              "value": {
+                "type": "boolean",
+                "required": false
+              }
+            },
+            {
+              "name": "onion-before",
+              "description": "Onion skinning: how many of the previous frames to show as faded overlays. Without a value, shows one.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/onion-skinning.md",
+              "value": {
+                "type": "number",
+                "required": false,
+                "default": "0"
+              }
+            },
+            {
+              "name": "onion-after",
+              "description": "Onion skinning: how many of the next frames to show as faded overlays. Without a value, shows one.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/onion-skinning.md",
+              "value": {
+                "type": "number",
+                "required": false,
+                "default": "0"
+              }
+            },
+            {
+              "name": "onion-loop",
+              "description": "Onion skinning: carries the overlays on past either end from the other. Only has an effect with `loop`, and not with `pingpong`.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/onion-skinning.md#looping",
+              "value": {
+                "type": "boolean",
+                "required": false
+              }
+            },
+            {
+              "name": "onion-background",
+              "description": "Onion skinning: what the frames are drawn on, so that overlays only show their lines and can be tinted.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/onion-skinning.md#backgrounds-and-tinting",
+              "value": {
+                "type": "enum",
+                "required": true
+              },
+              "values": [
+                {
+                  "name": "light",
+                  "description": "For dark lines on a white, pale or transparent background."
+                },
+                {
+                  "name": "dark",
+                  "description": "For light lines on a black, dark or transparent background."
+                }
+              ]
+            },
+            {
+              "name": "width",
+              "description": "The width of the element, in pixels (`320`) or as a percentage (`50%`). Frames are scaled to fit.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#frame-sizes",
+              "value": {
+                "type": "string",
+                "required": true
+              }
+            },
+            {
+              "name": "height",
+              "description": "The height of the element, in pixels (`240`) or as a percentage (`50%`). Frames are scaled to fit.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#frame-sizes",
+              "value": {
+                "type": "string",
+                "required": true
+              }
+            },
+            {
+              "name": "fit",
+              "description": "How images are scaled to the element's size, as in CSS `object-fit`.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#frame-sizes",
+              "value": {
+                "type": "enum",
+                "required": true,
+                "default": "contain"
+              },
+              "values": [
+                {
+                  "name": "contain",
+                  "description": "Fits the whole image inside the element, keeping its proportions."
+                },
+                {
+                  "name": "cover",
+                  "description": "Fills the element, keeping the image's proportions and cropping what doesn't fit."
+                },
+                {
+                  "name": "fill",
+                  "description": "Stretches the image to fill the element."
+                },
+                {
+                  "name": "none",
+                  "description": "Keeps the image at its own size."
+                },
+                {
+                  "name": "scale-down",
+                  "description": "As `contain`, but never enlarges the image."
+                }
+              ]
+            },
+            {
+              "name": "preload",
+              "description": "Decodes all the frames before playback starts.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#buffering",
+              "value": {
+                "type": "boolean",
+                "required": false
+              }
+            },
+            {
+              "name": "buffer",
+              "description": "How many upcoming frames to decode ahead during playback. `0` turns buffering off.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#buffering",
+              "value": {
+                "type": "number",
+                "required": true,
+                "default": "10"
+              }
+            },
+            {
+              "name": "data-sorting",
+              "description": "The order of the frames.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/frames.md#frame-order",
+              "value": {
+                "type": "enum",
+                "required": true,
+                "default": "default"
+              },
+              "values": [
+                {
+                  "name": "default",
+                  "description": "The order of the HTML."
+                },
+                {
+                  "name": "frame",
+                  "description": "By image filename, comparing numbers by value."
+                },
+                {
+                  "name": "reverse",
+                  "description": "The reverse order of the HTML."
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "frame-seq-player",
+          "description": "Adds player controls to the `<frame-seq>` directly inside it.",
+          "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/player.md",
+          "attributes": [
+            {
+              "name": "advanced",
+              "description": "Adds a second row of controls for animators, with first and last frame, reverse, ping-pong, onion skinning and frame rate.",
+              "doc-url": "https://github.com/Adasha/frame-seq/blob/master/docs/player.md#advanced-mode",
+              "value": {
+                "type": "boolean",
+                "required": false
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
